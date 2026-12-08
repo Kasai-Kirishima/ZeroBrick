@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#101711">
+  <meta name="description" content="ZeroBrick — конструктор 3D-миров в браузере">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="icon" href="./icons/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="./styles.css">
+  <title>ZeroBrick</title>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="app">
+    <div id="scene-root" aria-hidden="true"></div>
+
+    <section id="main-menu" class="screen active">
+      <div class="menu-shade"></div>
+      <header class="topbar">
+        <div class="brand-lockup"><div class="brand-mark">Z</div><div><div class="brand-name">ZeroBrick</div><div class="brand-sub" id="app-version">v0.3.44</div></div></div>
+        <div class="account-card account-editor">
+          <label class="menu-avatar-picker" title="Выбрать аватар"><img id="account-avatar" class="avatar" alt="Аватар" src="./icons/avatar.svg"><input id="menu-avatar-upload" type="file" accept="image/*" aria-label="Выбрать аватар"></label>
+          <div class="account-meta"><input id="menu-nickname-input" maxlength="22" placeholder="Никнейм" value="Игрок" aria-label="Никнейм"><small>ID <span id="account-id">00000000</span></small></div>
+          <button id="menu-save-profile-btn" class="icon-btn profile-save-btn" title="Сохранить профиль">✓</button>
+        </div>
+      </header>
+      <div class="menu-copy">
+        
+        <h1>Zero<em>Brick</em></h1>
+        
+      </div>
+      <nav class="main-actions">
+        <button id="single-game-btn" class="primary-btn"><span class="btn-symbol">▶</span><span><b>Одиночная игра</b></span><span class="btn-arrow">↗</span></button>
+        <button id="multiplayer-btn" class="menu-btn"><span class="btn-symbol">◎</span><span><b>Мультиплеер</b></span><span class="work-chip">В РАБОТЕ</span></button>
+        <button id="settings-btn" class="menu-btn"><span class="btn-symbol">⚙</span><span><b>Настройки</b></span></button>
+        <button id="exit-btn" class="menu-btn exit-btn"><span class="btn-symbol">⤴</span><span><b>Выход</b></span></button>
+      </nav>
+      <button id="menu-fullscreen-btn" class="menu-fullscreen-fab" type="button" title="Переключить полноэкранный режим" aria-pressed="false"><span class="btn-symbol">⛶</span><b>На весь экран</b></button>
+      <footer class="menu-footer"><span>ZEROBRICK</span><span id="footer-version">v0.3.44</span></footer>
+    </section>
+
+    <section id="single-menu" class="screen">
+      <header class="page-header"><button class="back-btn" data-back="main">← Назад</button><div><h2>Одиночная игра</h2></div><button id="load-saves-btn" class="outline-btn">↥ Загрузить</button></header>
+      <div class="map-picker-heading"><strong>Выбери карту</strong><small>Выбор доступен до запуска игры</small></div>
+      <div class="map-grid">
+        <button class="map-card selected" data-map="FlatGrass" type="button" aria-pressed="true"><div class="map-preview"><img src="./assets/maps/FlatGrass.jpg" alt="FlatGrass"></div><div class="map-info"><h3>FlatGrass</h3><span class="map-arrow">✓</span></div></button>
+        <button class="map-card" data-map="FlatSand" type="button" aria-pressed="false"><div class="map-preview"><img src="./assets/maps/FlatSand.jpg" alt="FlatSand"></div><div class="map-info"><h3>FlatSand</h3><span class="map-arrow">○</span></div></button>
+        <button class="map-card" data-map="FlatSnow" type="button" aria-pressed="false"><div class="map-preview"><img src="./assets/maps/FlatSnow.jpg" alt="FlatSnow"></div><div class="map-info"><h3>FlatSnow</h3><span class="map-arrow">○</span></div></button>
+        <button class="map-card" data-map="Moon" type="button" aria-pressed="false"><div class="map-preview"><img src="./assets/maps/Moon.jpg" alt="Moon"></div><div class="map-info"><h3>Moon</h3><span class="map-arrow">○</span></div></button>
+      </div>
+      <div class="single-menu-action">
+        <div class="selected-map-label">Выбрана карта <strong id="selected-map-name">FlatGrass</strong></div>
+        <button id="start-selected-map-btn" type="button" class="primary-btn">Начать игру <span class="btn-arrow">↗</span></button>
+      </div>
+
+    </section>
+
+    <section id="settings-screen" class="screen settings-screen">
+      <header class="page-header"><button class="back-btn" data-back="main">← Назад</button><div><h2>Настройки</h2></div></header>
+      <div class="settings-layout">
+        <article class="settings-panel"><div class="panel-heading"><span class="panel-icon">▦</span><div><h3>Графика</h3></div></div>
+          <label class="setting-row"><span><b>Качество графики</b></span><select id="graphics-quality"><option value="low">Низкое</option><option value="medium" selected>Среднее</option><option value="high">Высокое</option></select></label>
+          <label class="setting-row"><span><b>Динамические тени отключены</b><small>Временно отключены, чтобы убрать мерцание текстур и теневые артефакты</small></span><input id="shadows-toggle" type="checkbox" disabled></label>
+          <label class="setting-row"><span><b>Сглаживание</b></span><input id="antialias-toggle" type="checkbox"></label>
+          <label class="setting-row"><span><b>Динамическое разрешение на телефоне</b><small>Снижает детализацию, если FPS падает</small></span><input id="adaptive-resolution-toggle" type="checkbox" checked></label>
+          <label class="setting-row"><span><b>Ограничение объектов</b></span><input id="object-limit-toggle" type="checkbox" checked></label>
+          <label class="setting-row slider-row"><span><b>Чувствительность камеры</b><output id="camera-sensitivity-value">1.15×</output></span><input id="camera-sensitivity" type="range" min="0.5" max="2.2" step="0.05" value="1.15"></label>
+          <label class="setting-row slider-row"><span><b>Поле зрения (FOV)</b><output id="fov-value">78°</output></span><input id="fov-range" type="range" min="60" max="100" step="1" value="78"></label>
+          <label class="setting-row slider-row" id="object-limit-row"><span><b>Максимум объектов</b><output id="object-limit-value">250</output></span><input id="object-limit" type="range" min="50" max="1000" step="50" value="250"></label>
+          <label class="setting-row"><span><b>Переключаемое приседание</b><small>Нажать один раз — присесть, повторно — встать</small></span><input id="crouch-toggle" type="checkbox"></label>
+        </article>
+        <article class="settings-panel"><div class="panel-heading"><span class="panel-icon">♫</span><div><h3>Звук</h3></div></div>
+          <label class="setting-row"><span><b>Звуковые эффекты</b></span><input id="sound-toggle" type="checkbox" checked></label>
+          <label class="setting-row slider-row"><span><b>Громкость</b><output id="sound-volume-value">65%</output></span><input id="sound-volume" type="range" min="0" max="100" value="65"></label>
+        </article>
+        <article class="settings-panel"><div class="panel-heading"><span class="panel-icon">⌁</span><div><h3>Информация</h3></div></div>
+          <label class="setting-row"><span><b>Показывать FPS</b></span><input id="fps-toggle" type="checkbox"></label>
+          <label class="setting-row"><span><b>Показывать данные игры</b></span><input id="stats-toggle" type="checkbox"></label>
+          <label class="setting-row"><span><b>Белый прицел</b></span><input id="crosshair-toggle" type="checkbox" checked></label>
+        </article>
+        <article class="settings-panel keybindings-panel"><div class="panel-heading"><span class="panel-icon">⌨</span><div><h3>Раскладка управления</h3><p>Нажми кнопку, затем нужную клавишу или кнопку мыши</p></div><button id="reset-bindings-btn" class="outline-btn" type="button">Сбросить</button></div>
+          <div id="keybindings-list" class="keybindings-list">
+            <div class="keybind-row"><span>Вперёд</span><button class="keybind-btn" data-binding="moveForward">W</button></div>
+            <div class="keybind-row"><span>Назад</span><button class="keybind-btn" data-binding="moveBackward">S</button></div>
+            <div class="keybind-row"><span>Влево</span><button class="keybind-btn" data-binding="moveLeft">A</button></div>
+            <div class="keybind-row"><span>Вправо</span><button class="keybind-btn" data-binding="moveRight">D</button></div>
+            <div class="keybind-row"><span>Взаимодействие</span><button class="keybind-btn" data-binding="interact">E</button></div><div class="keybind-row"><span>Прыжок</span><button class="keybind-btn" data-binding="jump">Пробел</button></div>
+            <div class="keybind-row"><span>Бег</span><button class="keybind-btn" data-binding="sprint">Shift</button></div>
+            <div class="keybind-row"><span>Присесть</span><button class="keybind-btn" data-binding="crouch">Ctrl</button></div>
+            
+            <div class="keybind-row"><span>Сесть / встать</span><button class="keybind-btn" data-binding="sit">F</button></div>
+            <div class="keybind-row"><span>Меню спавна</span><button class="keybind-btn" data-binding="spawn">I</button></div>
+            <div class="keybind-row"><span>Пауза</span><button class="keybind-btn" data-binding="pause">Esc</button></div>
+            <div class="keybind-row"><span>Чертёж</span><button class="keybind-btn" data-binding="blueprint">1</button></div>
+            <div class="keybind-row"><span>Винтарь</span><button class="keybind-btn" data-binding="weapon">2</button></div>
+            <div class="keybind-row"><span>Перезарядка</span><button class="keybind-btn" data-binding="reload">R</button></div>
+            <div class="keybind-row"><span>Пустые руки</span><button class="keybind-btn" data-binding="hands">3</button></div>
+            <div class="keybind-row"><span>Бросить предмет</span><button class="keybind-btn" data-binding="drop">Q</button></div>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <section id="game-screen" class="screen game-screen" tabindex="-1">
+      <div id="game-hud">
+        <div class="hud-top-center"><button id="fullscreen-btn" class="hud-btn fullscreen-toggle round-control" title="Развернуть экран" aria-label="Развернуть экран">⛶</button><button id="pause-btn" class="hud-btn pause-btn round-control" title="Пауза" aria-label="Пауза">Ⅱ</button></div>
+        <div id="health-widget" class="health-widget" aria-label="Здоровье игрока"><div class="health-caption"><span>ЗДОРОВЬЕ</span><strong id="health-value">100</strong></div><div class="health-track"><span id="health-fill"></span></div></div>
+        <div class="crosshair" id="crosshair" aria-hidden="true"><i></i><b></b></div>
+        <div id="weapon-hud" class="weapon-hud hidden"><strong id="weapon-ammo">8 / 8</strong></div>
+        <div id="aim-overlay" class="aim-overlay hidden" aria-hidden="true"><div class="scope-ring"><i></i><b></b><span></span></div></div>
+        <div id="fps-readout" class="diag-readout hidden">FPS: 0</div>
+        <div id="stats-readout" class="diag-readout stats hidden">Объекты: 0<br>Карта: FlatGrass</div>
+        <div class="hud-bottom-left"><button id="open-spawn-btn" class="spawn-fab round-control" title="Меню спавна (I)" aria-label="Меню спавна"><span>＋</span></button></div>
+        <div class="weapon-inventory" id="weapon-inventory">
+          <button id="weapon-inventory-toggle" class="weapon-inventory-toggle round-control" title="Выбор предмета" aria-label="Выбор предмета" aria-expanded="false"><span class="inventory-icon">▤</span></button>
+          <div id="weapon-inventory-list" class="weapon-inventory-list hidden" aria-label="Предметы">
+            <button id="hands-btn" class="weapon-slot selected" title="Пустые руки" aria-label="Пустые руки"><span class="slot-icon">✋</span><small>Пустые руки</small></button>
+            <button id="blueprint-btn" class="weapon-slot" title="Чертёж" aria-label="Чертёж"><span class="slot-icon">▤</span><small>Чертёж</small></button>
+            <button id="vintar-btn" class="weapon-slot" title="Винтарь" aria-label="Винтарь"><span class="slot-icon">⌁</span><small>Винтарь</small></button>
+            <button id="gravipistol-btn" class="weapon-slot" title="Гравипушка" aria-label="Гравипушка"><span class="slot-icon">✧</span><small>Гравипушка</small></button>
+          </div>
+        </div>
+        <button id="held-throw-btn" class="held-throw-btn hidden" title="Бросить предмет: Q или правая кнопка мыши">БРОСИТЬ <kbd>Q / ПКМ</kbd></button>
+        <div class="mobile-controls" id="mobile-controls">
+          <div class="joystick" id="joystick"><div class="joy-knob" id="joy-knob"></div></div>
+          <div class="touch-look" id="touch-look"></div>
+          <div class="mobile-actions"><button id="mobile-run" class="touch-btn round-control" title="Бег" aria-label="Бег">➤</button><button id="mobile-crouch" class="touch-btn round-control" title="Присесть" aria-label="Присесть">⌄</button><button id="mobile-jump" class="touch-btn jump-btn round-control" title="Прыжок" aria-label="Прыжок">↑</button><button id="mobile-interact" class="touch-btn interact-btn round-control" title="Взаимодействовать / сесть" aria-label="Взаимодействовать или сесть">E</button></div>
+        </div>
+        <div id="mobile-combat" class="mobile-combat hidden">
+          <button id="mobile-fire" class="combat-btn fire-btn round-control" title="Огонь" aria-label="Огонь">●</button>
+          <button id="mobile-aim" class="combat-btn aim-btn round-control" title="Прицел" aria-label="Прицел">◎</button>
+          <button id="mobile-reload" class="combat-btn reload-btn round-control" title="Перезарядка" aria-label="Перезарядка">↻</button>
+        </div>
+        <div id="gravity-hud" class="gravity-hud hidden">
+          <div class="gravity-hud-actions">
+            <button id="gravity-mode-toggle" class="gravity-control gravity-mode-open" title="Открыть режимы гравипушки" aria-label="Открыть режимы гравипушки">✧ РЕЖИМЫ</button>
+            <button id="gravity-distance-minus" class="gravity-control" title="Приблизить удерживаемый объект" aria-label="Приблизить">−</button>
+            <button id="gravity-primary-btn" class="gravity-control primary" title="Захватить / выполнить выбранный режим" aria-label="Захватить или выполнить режим">◎</button>
+            <button id="gravity-distance-plus" class="gravity-control" title="Отодвинуть удерживаемый объект" aria-label="Отодвинуть">+</button>
+            <button id="gravity-secondary-btn" class="gravity-control" title="Отпустить предмет с импульсом" aria-label="Отпустить с импульсом">➤</button>
+          </div>
+          <div id="gravity-mode-menu" class="gravity-mode-menu hidden">
+            <button data-gravity-mode="pull">Захват / приблизить</button>
+            <button data-gravity-mode="push">Оттолкнуть</button>
+            <button data-gravity-mode="rotate">Повернуть</button>
+            <button data-gravity-mode="impulse">Сильный импульс</button>
+            <label>Направление<select id="gravity-direction"><option value="camera">По направлению луча</option><option value="x">Ось X</option><option value="y">Ось Y</option><option value="z">Ось Z</option></select></label>
+            <label>Поворот<select id="gravity-rotation-axis"><option value="y">Ось Y</option><option value="x">Ось X</option><option value="z">Ось Z</option></select></label>
+            <label>Угол <input id="gravity-angle" type="number" min="1" max="180" step="1" value="45"></label>
+          </div>
+        </div>
+      </div>
+      <div id="spawn-panel" class="overlay-panel hidden">
+        <div class="overlay-header"><div><div class="eyebrow">WORLD TOOLS</div><h3>Меню спавна</h3></div><button class="close-overlay" id="close-spawn-btn">×</button></div>
+        <div class="spawn-tabs"><button class="spawn-tab active" data-tab="props">Пропы</button><button class="spawn-tab" data-tab="weapons">Оружие</button><button class="spawn-tab" data-tab="nexbots">Нексботы</button><button class="spawn-tab" data-tab="tools">Инструменты</button><button class="spawn-tab" data-tab="world">Мир</button></div>
+        <div id="spawn-content" class="spawn-content"></div>
+      </div>
+      <div id="pause-overlay" class="modal-backdrop hidden"><div class="modal-card pause-card"><div class="eyebrow">GAME PAUSED</div><h2>Пауза</h2><div id="pause-prop-count" class="pause-prop-count">Пропов на карте: 0</div><button id="resume-btn" class="primary-btn full-btn">Продолжить</button><button id="respawn-btn" class="outline-btn full-btn">Переродиться</button><button id="save-game-btn" class="outline-btn full-btn">Сохранить прогресс</button><button id="pause-settings-btn" class="outline-btn full-btn">Настройки</button><button id="return-maps-btn" class="text-btn full-btn">В меню одиночной игры</button></div></div>
+      <div id="game-settings-overlay" class="modal-backdrop hidden"><div class="modal-card game-settings-card"><div class="modal-heading"><div><div class="eyebrow">QUICK SETTINGS</div><h2>Настройки игры</h2></div><button id="close-game-settings" class="close-overlay">×</button></div><div class="quick-settings-grid"><label>Графика<select id="quick-quality"><option value="low">Низкая</option><option value="medium">Средняя</option><option value="high">Высокая</option></select></label><label>Поле зрения<input id="quick-fov" type="range" min="60" max="100" value="78"><output id="quick-fov-value">78°</output></label><label class="check-label">Тени отключены (анти-мерцание)<input id="quick-shadows" type="checkbox" disabled></label><label class="check-label">Сглаживание<input id="quick-antialias" type="checkbox"></label><label class="check-label">Автооптимизация телефона<input id="quick-adaptive-resolution" type="checkbox" checked></label><label class="check-label">Переключаемое приседание<input id="quick-crouch-toggle" type="checkbox"></label><label class="check-label">Звуковые эффекты<input id="quick-sound" type="checkbox"></label><label>Громкость<input id="quick-volume" type="range" min="0" max="100" value="65"></label><label class="check-label">Ограничить объекты<input id="quick-limit-enabled" type="checkbox"></label><label>Максимум объектов<output id="quick-object-limit-value">250</output><input id="quick-object-limit" type="range" min="50" max="1000" step="50" value="250"></label><label class="check-label">Показывать FPS<input id="quick-fps" type="checkbox"></label><label class="check-label">Данные игры<input id="quick-stats" type="checkbox"></label></div><button id="back-to-pause" class="primary-btn full-btn">Готово</button></div></div>
+      <div id="profile-overlay" class="modal-backdrop hidden"><div class="modal-card"><div class="modal-heading"><div><div class="eyebrow">PLAYER PROFILE</div><h2>Профиль игрока</h2></div><button class="close-overlay" data-close="profile-overlay">×</button></div><label class="profile-preview"><img id="profile-preview-img" src="./icons/avatar.svg" alt="Аватар"><span>Выбрать изображение<input id="avatar-upload" type="file" accept="image/*"></span></label><label class="field-label">Никнейм<input id="nickname-input" maxlength="22" placeholder="Игрок"></label><div class="profile-id">Персональный ID: <b id="profile-id-text">00000000</b></div><button id="save-profile-btn" class="primary-btn full-btn">Сохранить профиль</button></div></div>
+      <div id="saves-overlay" class="modal-backdrop hidden"><div class="modal-card saves-card"><div class="modal-heading"><div><div class="eyebrow">LOCAL SAVES</div><h2>Сохранённые миры</h2></div><button class="close-overlay" data-close="saves-overlay">×</button></div><div id="saves-list" class="saves-list"></div></div></div>
+      <div id="toast" class="toast hidden"></div>
+      <div id="dup-controls" class="dup-controls hidden"><div><b>Дублирование</b></div><div class="axis-buttons"><button data-axis="free" class="active" title="Свободное перемещение по XYZ">XYZ</button><button data-axis="x" title="Только ось X">X</button><button data-axis="y" title="Только ось Y">Y</button><button data-axis="z" title="Только ось Z">Z</button><button data-axis="xy" title="Плоскость XY">XY</button><button data-axis="xz" title="Плоскость XZ">XZ</button><button data-axis="yz" title="Плоскость YZ">YZ</button></div><label class="dup-distance">Дистанция <input id="dup-distance" type="range" min="0.4" max="10" step="0.05" value="1.6"><span id="dup-distance-value">1.60 м</span></label><div class="dup-actions"><button id="dup-cancel" class="outline-btn">Отмена</button><button id="dup-confirm" class="primary-btn">Оставить</button></div></div>
+      <div id="tool-dock" class="tool-dock hidden" role="group" aria-label="Действия чертежа"><button id="blueprint-modes-toggle" class="tool-icon-btn blueprint-modes-toggle" title="Режимы чертежа" aria-label="Открыть режимы чертежа">☷</button><button id="tool-grab" class="tool-icon-btn" data-tool-action="grab" title="Взять / отпустить" aria-label="Взять или отпустить">✋</button><button id="tool-freeze" class="tool-icon-btn" data-tool-action="freeze" title="Включить физику" aria-label="Включить физику">❄</button><button id="tool-noclip" class="tool-icon-btn" data-tool-action="noclip" title="Включить режим без коллизии" aria-label="Включить режим без коллизии" aria-pressed="false">◇</button><button id="tool-duplicate" class="tool-icon-btn" data-tool-action="duplicate" title="Дублировать" aria-label="Дублировать">▣</button><button id="tool-delete" class="tool-icon-btn danger-button" data-tool-action="delete" title="Удалить" aria-label="Удалить">×</button><button id="tool-release" class="tool-icon-btn" data-tool-action="release" title="Отпустить" aria-label="Отпустить">↙</button><button id="tool-throw" class="tool-icon-btn" data-tool-action="throw" title="Бросить" aria-label="Бросить">↗</button><button id="tool-rotate-left" class="tool-icon-btn" data-tool-action="rotate-left" title="Повернуть влево" aria-label="Повернуть влево">↶</button><button id="tool-rotate-right" class="tool-icon-btn" data-tool-action="rotate-right" title="Повернуть вправо" aria-label="Повернуть вправо">↷</button><button id="tool-rotate-up" class="tool-icon-btn" data-tool-action="rotate-up" title="Наклонить" aria-label="Наклонить">⤴</button><button id="tool-raise" class="tool-icon-btn" data-tool-action="raise" title="Поднять объект" aria-label="Поднять объект">↑</button><button id="tool-lower" class="tool-icon-btn" data-tool-action="lower" title="Опустить объект / под землю" aria-label="Опустить объект">↓</button><button id="tool-wire" class="tool-icon-btn wire-tool" title="Подключить провода" aria-label="Режим подключения проводов">⌁</button><button id="tool-group-commit" class="tool-icon-btn hidden" title="Сохранить группу" aria-label="Сохранить группу">▦</button><button id="tool-group-clear" class="tool-icon-btn hidden" title="Снять выделение группы" aria-label="Снять выделение группы">⊘</button></div>
+    </section>
+
+    <div id="blueprint-modes-menu" class="blueprint-modes-menu hidden" aria-label="Режимы чертежа">
+      <b>РЕЖИМЫ ЧЕРТЕЖА</b>
+      <button data-blueprint-action="move">Перемещение</button>
+      <button data-blueprint-action="delete">Удаление</button>
+      <button data-blueprint-action="duplicate">Дублирование</button>
+      <button data-blueprint-action="group">Группировка</button>
+      <button data-blueprint-action="ungroup">Отделить объект</button>
+    </div>
+    <section id="multiplayer-modal" class="modal-backdrop hidden"><div class="modal-card"><div class="eyebrow">MULTIPLAYER</div><h2>В работе</h2><button id="close-multiplayer" class="primary-btn full-btn">Понятно</button></div></section>
+    <section id="exit-modal" class="modal-backdrop hidden"><div class="modal-card"><div class="eyebrow">ZEROBRICK</div><h2>Выход</h2><button id="close-exit-modal" class="primary-btn full-btn">Закрыть</button></div></section>
+  </div>
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>
