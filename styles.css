@@ -1847,3 +1847,45 @@ input[type=range]{touch-action:pan-x;cursor:pointer}
 @media(max-width:370px){#spawn-panel.overlay-panel{width:calc(100vw - 82px)!important;}}
 #weapon-inventory-list.hidden{display:none!important;}
 #weapon-inventory-list:not(.hidden){display:grid!important;}
+
+/* v0.3.46: move the item selector out of the play-space center and give the spawn sheet the screen. */
+#game-screen.spawn-open .weapon-inventory{display:none!important;}
+.weapon-inventory{
+  left:calc(env(safe-area-inset-left,0px) + 12px)!important;
+  right:auto!important;
+  top:calc(env(safe-area-inset-top,0px) + 48px)!important;
+  bottom:auto!important;
+  transform:none!important;
+  align-items:flex-start!important;
+  z-index:18!important;
+}
+.weapon-inventory-toggle.round-control{
+  width:38px!important;height:38px!important;min-width:38px!important;min-height:38px!important;
+  border-radius:50%!important;padding:0!important;
+}
+.weapon-inventory-list{
+  left:calc(100% + 7px)!important;right:auto!important;top:0!important;bottom:auto!important;
+  transform:none!important;grid-template-columns:repeat(2,54px)!important;
+  max-height:min(68dvh,500px)!important;
+}
+#spawn-panel.overlay-panel{
+  position:fixed!important;
+  left:50%!important;right:auto!important;top:50%!important;bottom:auto!important;
+  transform:translate(-50%,-50%)!important;
+  width:min(1500px,calc(100vw - 24px))!important;
+  height:min(94dvh,1100px)!important;max-height:94dvh!important;
+  min-height:0!important;z-index:60!important;border-radius:14px!important;
+}
+#spawn-panel .spawn-content{min-height:0!important;overflow:auto!important;overscroll-behavior:contain!important;}
+@media(max-width:760px),(pointer:coarse){
+  .weapon-inventory{left:calc(env(safe-area-inset-left,0px) + 8px)!important;top:calc(env(safe-area-inset-top,0px) + 44px)!important;}
+  .weapon-inventory-toggle.round-control{width:35px!important;height:35px!important;min-width:35px!important;min-height:35px!important;}
+  .weapon-inventory-list{grid-template-columns:repeat(2,48px)!important;max-height:62dvh!important;}
+  #spawn-panel.overlay-panel{
+    left:50%!important;right:auto!important;top:50%!important;bottom:auto!important;
+    transform:translate(-50%,-50%)!important;
+    width:calc(100vw - 12px)!important;height:calc(100dvh - 12px)!important;
+    max-height:calc(100dvh - 12px)!important;border-radius:10px!important;
+  }
+  #spawn-panel .spawn-content{padding-bottom:max(10px,env(safe-area-inset-bottom,0px))!important;}
+}

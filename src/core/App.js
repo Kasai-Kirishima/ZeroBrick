@@ -43,10 +43,10 @@ export class App {
     this.player.onVoidRecovery=()=>this.ui.toast('Возвращён на безопасную поверхность');
     this.avatar=new PlayerAvatar(this.world,this.player,this.ui);
     this.physics=new PhysicsSystem(this.world,this.settings);this.audio=new SoundSystem(this.settings);
-    this.tools=new ToolSystem(this.world,this.camera,this.player,this.ui);
+    this.tools=new ToolSystem(this.world,this.camera,this.player,this.ui);this.tools.canRepeatPlacement=()=>!this.settings.limitObjects||this.world.props.filter(p=>!p.userData?.ghost).length<this.settings.objectLimit;
     this.nexbots=new NexbotSystem(this.world,this.player,this.ui);this.logic=new WorldLogicSystem(this.world,this.player,this.nexbots,this.ui,()=>this.settings);this.weapon=new WeaponSystem(this.world,this.camera,this.player,this.avatar,this.nexbots,this.ui,this.audio);this.gravityTool=new GravityToolSystem(this.world,this.camera,this.player,this.avatar,this.ui);
     this.tools.onPlacementCommit=(object,key,config)=>{if(key==='LogicSpawner')this.configureSpawner(object,config.spawnConfig||{});else if(object.userData.logicDeviceType)this.logic.registerDevice(object,config||{});this.ui.setStats({objects:this.world.props.length,map:this.currentMap,nexbots:this.nexbots.items.length});this.audio.play('spawn');};
-    this.currentMap='FlatGrass';this.paused=false;this.gameReady=false;this.fpsFrames=0;this.fpsTimer=0;this.fps=0;this.lastFrame=performance.now();this.elapsed=0;this.lastSeatCheck=0;this.adaptiveScale=1;this.adaptiveTimer=0;this.adaptiveFrames=0;this.lastQualityApply=0;this.lastWorldRender=0;this.lastRenderAt=0;
+    this.currentMap='FlatGrass';this.paused=false;this.gameReady=false;this.fpsFrames=0;this.fpsTimer=0;this.fps=0;this.lastFrame=performance.now();this.elapsed=0;this.spawnSelectionRequest=0;this.lastSeatCheck=0;this.adaptiveScale=1;this.adaptiveTimer=0;this.adaptiveFrames=0;this.lastQualityApply=0;this.lastWorldRender=0;this.lastRenderAt=0;
     this.bindCallbacks();this.bindWorldInputs();this.applySettings();this.registerServiceWorker();
     this.world.start('FlatGrass').then(()=>{
       if(!this.gameReady && ['main-menu','single-menu'].includes(this.ui.activeScreen))return this.addMenuProps();
@@ -97,11 +97,11 @@ export class App {
       onMoveHeldVertical:(amount)=>this.tools.moveHeldVertically(amount)
     });
     this.input.onMenu=()=>this.ui.setSpawnOpen(!this.ui.isSpawnOpen());
-    this.input.onPause=()=>{if(this.logic.wireMode){this.logic.cancelWireMode();this.input.setPointerLockSuppressed(false);}else this.paused?this.resume():this.pause();};
+    this.input.onPause=()=>{if(this.tools.placementGhost||this.tools.placementRepeatSpec){this.tools.cancelPlacement();this.ui.toast('Размещение отменено');return;}if(this.logic.wireMode){this.logic.cancelWireMode();this.input.setPointerLockSuppressed(false);}else this.paused?this.resume():this.pause();};
     this.input.onUse=()=>this.useAction();
     this.input.onSit=()=>this.toggleSit();
     this.input.onConfirm=()=>this.tools.confirmDuplicate();
-    this.input.onCancel=()=>this.tools.cancelDuplicate();
+    this.input.onCancel=()=>{if(this.tools.placementGhost||this.tools.placementRepeatSpec)this.tools.cancelPlacement();else this.tools.cancelDuplicate();};
     this.input.onAxis=(axis)=>this.tools.setDuplicateAxis(axis);
     this.input.onFireStart=()=>this.weapon.setTrigger(true);
     this.input.onFireStop=()=>this.weapon.setTrigger(false);
@@ -206,12 +206,13 @@ export class App {
       position.y=this.world.getGroundHeightAt(position.x,position.z,.45,Infinity);
       this.world.setSpawnPoint(position);this.ui.toast('Место спавна установлено');return this.world.spawnMarker;
     }
-    if(this.settings.limitObjects&&this.world.props.length>=this.settings.objectLimit){this.ui.toast(`Лимит объектов: ${this.settings.objectLimit}`);return null;}
+    if(this.settings.limitObjects&&this.world.props.filter(p=>!p.userData?.ghost).length>=this.settings.objectLimit){this.ui.toast(`Лимит объектов: ${this.settings.objectLimit}`);return null;}
     const worldRequest=this.world.startRequest;
+    const selectionRequest=++this.spawnSelectionRequest;
     const logicConfig=placementOptions?.logicConfig||placementOptions||{};
     try{
       await this.world.getModel(key);
-      if(!this.gameReady||this.paused||worldRequest!==this.world.startRequest)return null;
+      if(!this.gameReady||this.paused||worldRequest!==this.world.startRequest||selectionRequest!==this.spawnSelectionRequest)return null;
       this.gravityTool.equip(false);this.weapon.setEquipped(false);this.weapon.setTrigger(false);this.weapon.setAiming(false);
       this.setToolMode();
       const isLogic=['LogicEngine','LogicButton','LogicTimer','LogicTrigger','LogicRotator','LogicSpawner','TextSign'].includes(key);
@@ -251,20 +252,20 @@ export class App {
 
   equipWeapon(){
     if(!this.gameReady||this.paused)return;
-    this.gravityTool.equip(false);this.logic.setBlueprintVisible(false);this.tools.release();this.tools.cancelDuplicate();
+    this.tools.cancelPlacement();this.gravityTool.equip(false);this.logic.setBlueprintVisible(false);this.tools.release();this.tools.cancelDuplicate();
     this.weapon.setEquipped(true);this.avatar.setWeaponVisible(true);
     this.ui.setToolDockVisible(false);this.ui.setToolName('Винтарь');this.ui.selectToolButton('vintar-btn');
   }
   equipGravityPistol(){
     if(!this.gameReady||this.paused)return;
-    this.weapon.setEquipped(false);this.weapon.setTrigger(false);this.weapon.setAiming(false);this.tools.release();this.tools.cancelDuplicate();
+    this.tools.cancelPlacement();this.weapon.setEquipped(false);this.weapon.setTrigger(false);this.weapon.setAiming(false);this.tools.release();this.tools.cancelDuplicate();
     this.logic.setBlueprintVisible(false);this.gravityTool.equip(true);this.ui.selectToolButton('gravipistol-btn');this.ui.setToolDockVisible(false);this.ui.setToolName('Гравипушка');
   }
   toggleCamera(){return 'first';}
 
   equipHands(){
     if(!this.gameReady||this.paused)return;
-    this.gravityTool.equip(false);this.logic.setBlueprintVisible(false);this.weapon.setEquipped(false);this.weapon.setTrigger(false);this.weapon.setAiming(false);this.tools.release();this.tools.cancelDuplicate();
+    this.tools.cancelPlacement();this.gravityTool.equip(false);this.logic.setBlueprintVisible(false);this.weapon.setEquipped(false);this.weapon.setTrigger(false);this.weapon.setAiming(false);this.tools.release();this.tools.cancelDuplicate();
     this.avatar.setEmptyHands();this.ui.selectToolButton('hands-btn');this.ui.setToolName('Пустые руки');this.ui.setToolDockVisible(false);
   }
 
@@ -320,7 +321,7 @@ export class App {
     catch(e){console.error(e);this.ui.toast('Не удалось сохранить. Возможно, хранилище заполнено.');}
   }
 
-  pause(){if(!this.gameReady||this.paused)return;this.paused=true;this.gravityTool.equip(false);this.weapon.setTrigger(false);this.weapon.setAiming(false);this.audio.play('pause');this.player.active=false;this.input.setEnabled(false);this.tools.release();this.ui.showPause(this.world.props.length);}
+  pause(){if(!this.gameReady||this.paused)return;this.paused=true;this.gravityTool.equip(false);this.weapon.setTrigger(false);this.weapon.setAiming(false);this.audio.play('pause');this.player.active=false;this.input.setEnabled(false);this.tools.cancelPlacement();this.tools.release();this.ui.showPause(this.world.props.length);}
   resume(){if(!this.gameReady)return;this.paused=false;this.audio.play('success');this.ui.hidePause();this.ui.hideModal('game-settings-overlay');this.player.active=true;this.input.setEnabled(true);}
   respawnPlayer(){
     if(!this.gameReady)return;
@@ -332,7 +333,7 @@ export class App {
     this.paused=false;this.input.clear();this.input.setEnabled(true);this.ui.hidePause();this.ui.hideModal('game-settings-overlay');
     this.ui.toast('Перерождение');
   }
-  stopPlayer(){this.gravityTool?.equip(false);this.player.active=false;this.input.setEnabled(false);this.input.clear();this.weapon?.reset();this.tools.cancelDuplicate();this.tools.release();this.tools.clearGroupSelection?.();this.gameReady=false;}
+  stopPlayer(){this.gravityTool?.equip(false);this.player.active=false;this.input.setEnabled(false);this.input.clear();this.weapon?.reset();this.tools.cancelPlacement();this.tools.cancelDuplicate();this.tools.release();this.tools.clearGroupSelection?.();this.gameReady=false;}
   returnToMaps(){
     this.stopPlayer();this.avatar.setVisible(false);this.paused=false;this.nexbots.removeAll();this.logic.clear();this.ui.showSingle();
     this.world.start('FlatGrass').then(()=>{

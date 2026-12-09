@@ -1,6 +1,6 @@
 export const APP = {
   name: 'ZeroBrick',
-  version: '0.3.45',
+  version: '0.3.46',
   maps: {
     FlatGrass: { label: 'FlatGrass', texture: 'trava.jpg', preview: 'FlatGrass.jpg', fallback: 0x567d43, sky: 0x78a9d6 },
     FlatSand:  { label: 'FlatSand',  texture: 'send.jpg',  preview: 'FlatSand.jpg',  fallback: 0xb69a68, sky: 0xb7b3a0 },
@@ -57,11 +57,11 @@ export const PROP_LIBRARY = [
   { key:'TextSign', label:'Табличка', category:'Дом', icon:'🪧', modelFile:'tablicka.glb', texture:'serui.avif', forceTexture:true, boxProjectUV:true, scale:1.8, mass:2.4, friction:.72, logicDeviceType:'sign' },
   { key:'Door', label:'Дверь', category:'Стройка', icon:'🚪', modelFile:'dver.glb', texture:'derevo.jpg', forceTexture:true, boxProjectUV:true, textureRepeat:.9, scale:1.9, mass:38 },
   { key:'GarageDoor', label:'Ворота гаража', category:'Стройка', icon:'▤', modelFile:'garagdver.glb', texture:'dverigarag.jpg', scale:1.9, mass:45 },
-  { key:'GarageOpening', label:'Гаражный проём', category:'Стройка', icon:'▥', modelFile:'garagproem.glb', scale:1.9, mass:55 },
+  { key:'GarageOpening', label:'Гаражный проём', category:'Стройка', icon:'▥', modelFile:'garagproem.glb', scale:2.22, mass:55 },
   { key:'Stena2', label:'Стена 2', category:'Стройка', icon:'▨', format:'fbx', path:'models/stena2.fbx', texture:'Beton.jpg', forceTexture:true, boxProjectUV:true, scale:2.0, mass:52 },
   { key:'Beam', label:'Балка', category:'Стройка', icon:'━', modelFile:'balka.glb', texture:'derevo.jpg', scale:1.35, mass:8 },
   { key:'TableNew', label:'Стол', category:'Мебель', icon:'▤', modelFile:'stol.glb', texture:'derevo.jpg', scale:1.75, mass:22 },
-  { key:'FootballMachine', label:'Футбольный мяч', category:'Разное', icon:'⚽', modelFile:'futbolmah.glb', texture:'fytbolmah.jpg', textureRepeat:1.7, forceTexture:true, scale:.78, mass:.5, friction:.55 },
+  { key:'FootballMachine', label:'Футбольный мяч', category:'Разное', icon:'⚽', modelFile:'futbolmah.glb', texture:'fytbolmah.jpg', textureRepeat:2.65, forceTexture:true, scale:.52, mass:.18, friction:.38, restitution:.62 },
   { key:'gravipistol', label:'Гравипушка · взять в руки', category:'Оружие', icon:'✧', modelFile:'gravipistol.glb', special:'equipment', scale:.82, mass:4 }
 ];
 

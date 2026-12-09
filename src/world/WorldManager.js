@@ -359,7 +359,7 @@ export class WorldManager {
     root.position.z=THREE.MathUtils.clamp(root.position.z,-this.worldHalf+halfZ+.2,this.worldHalf-halfZ-.2);
     root.updateMatrixWorld(true);finalBox.setFromObject(root);finalSize=finalBox.getSize(new THREE.Vector3());
     const properties=this.computeMassProperties(root,finalBox);
-    const mass=THREE.MathUtils.clamp(Number(meta.mass)||Math.max(.5,finalSize.x*finalSize.y*finalSize.z*12),.5,500);
+    const mass=THREE.MathUtils.clamp(Number(options.mass??meta.mass)||Math.max(.1,finalSize.x*finalSize.y*finalSize.z*12),.1,500);
     const inertiaLocal=properties.inertiaLocal.multiplyScalar(mass);
     const initialAngular=new THREE.Vector3();
     if(physicsEnabled&&unstableStanding&&currentLean<.12)initialAngular[tipAxis]=tipSign*.16;
@@ -367,7 +367,7 @@ export class WorldManager {
       id:options.id||crypto.randomUUID?.()||`${Date.now()}_${Math.random()}`,kind:'prop',modelKey:key,label:meta.label,
       physicsEnabled,frozen:options.frozen??false,velocity:new THREE.Vector3(),angularVelocity:initialAngular,sleeping:false,
       halfX,halfZ,height:Math.max(.12,finalSize.y),bottomOffset:finalBox.min.y-root.position.y,
-      mass,friction:THREE.MathUtils.clamp(Number(meta.friction)||.68,.12,.92),restitution:0,centerOfMassLocal:properties.centerOfMassLocal,inertiaLocal,massParts:properties.massParts,massDistribution:properties.massDistribution,
+      mass,friction:THREE.MathUtils.clamp(Number(options.friction??meta.friction)||.68,.12,.92),restitution:THREE.MathUtils.clamp(Number(options.restitution??meta.restitution)||0,0,.88),centerOfMassLocal:properties.centerOfMassLocal,inertiaLocal,massParts:properties.massParts,massDistribution:properties.massDistribution,
       supportHalfX:properties.supportHalfX,supportHalfZ:properties.supportHalfZ,unstableStanding,
       seat:!!meta.seat,seatType:meta.seatType||null,seatTopY:meta.seat?THREE.MathUtils.clamp(finalSize.y*(meta.seatTopRatio||.72),.35,1.25):null,
       groupId:options.groupId||null,spawnConfig:options.spawnConfig||null,spawnSourceId:options.spawnSourceId||null,isSpawner:!!options.spawnConfig,spawnTimer:0,
@@ -383,12 +383,12 @@ export class WorldManager {
     const id=crypto.randomUUID?.()||`${Date.now()}_${Math.random()}`;
     clone.updateMatrixWorld(true);const box=new THREE.Box3().setFromObject(clone);const size=box.getSize(new THREE.Vector3());
     const properties=this.computeMassProperties(clone,box);
-    const cloneMass=THREE.MathUtils.clamp(Number(options.mass)||10,.5,500);
+    const cloneMass=THREE.MathUtils.clamp(Number(options.mass)||10,.1,500);
     const cloneInertia=options.inertiaLocal??properties.inertiaLocal.multiplyScalar(cloneMass);
     clone.userData={...options,id,kind:'prop',modelKey:key,label:options.label||key,velocity:new THREE.Vector3(),angularVelocity:new THREE.Vector3(),sleeping:false,
       physicsEnabled:!!options.physicsEnabled,frozen:!!options.frozen,
       halfX:options.halfX??Math.max(.08,size.x*.5),halfZ:options.halfZ??Math.max(.08,size.z*.5),height:options.height??Math.max(.12,size.y),
-      centerOfMassLocal:options.centerOfMassLocal??properties.centerOfMassLocal,inertiaLocal:cloneInertia,mass:cloneMass,friction:THREE.MathUtils.clamp(Number(options.friction)||.68,.12,.92),restitution:0,massParts:options.massParts??properties.massParts,massDistribution:options.massDistribution??properties.massDistribution,
+      centerOfMassLocal:options.centerOfMassLocal??properties.centerOfMassLocal,inertiaLocal:cloneInertia,mass:cloneMass,friction:THREE.MathUtils.clamp(Number(options.friction)||.68,.12,.92),restitution:THREE.MathUtils.clamp(Number(options.restitution)||0,0,.88),massParts:options.massParts??properties.massParts,massDistribution:options.massDistribution??properties.massDistribution,
       supportHalfX:options.supportHalfX??properties.supportHalfX,supportHalfZ:options.supportHalfZ??properties.supportHalfZ,unstableStanding:options.unstableStanding??(size.y/Math.max(.06,Math.min(size.x,size.z))>2.4),bottomOffset:options.bottomOffset??(box.min.y-clone.position.y)};
     this.scene.add(clone);this.props.push(clone);return clone;
   }
@@ -598,10 +598,10 @@ export class WorldManager {
   }
 
   async restoreObjects(items=[]) {
-    for(const item of items){if(item.kind==='nexbot'||item.kind==='trigger'||item.kind==='logic-wire')continue;try{await this.addProp(item.modelKey,{x:item.x,y:item.y,z:item.z},{id:item.id,rx:item.rx,ry:item.ry,rz:item.rz,scale:item.scale,physicsEnabled:item.physicsEnabled,frozen:item.frozen,groupId:item.groupId,spawnConfig:item.spawnConfig,spawnSourceId:item.spawnSourceId,allowUnderGround:item.allowUnderGround,logicDeviceType:item.logicDeviceType,logicConfig:item.logicConfig,signText:item.signText,logicTargetId:item.logicTargetId,supportFromProps:false});}catch(e){console.warn('Skipped saved prop',item.modelKey,e);}}
+    for(const item of items){if(item.kind==='nexbot'||item.kind==='trigger'||item.kind==='logic-wire')continue;try{await this.addProp(item.modelKey,{x:item.x,y:item.y,z:item.z},{id:item.id,rx:item.rx,ry:item.ry,rz:item.rz,scale:item.scale,physicsEnabled:item.physicsEnabled,frozen:item.frozen,groupId:item.groupId,spawnConfig:item.spawnConfig,spawnSourceId:item.spawnSourceId,allowUnderGround:item.allowUnderGround,mass:item.mass,friction:item.friction,restitution:item.restitution,logicDeviceType:item.logicDeviceType,logicConfig:item.logicConfig,signText:item.signText,logicTargetId:item.logicTargetId,supportFromProps:false});}catch(e){console.warn('Skipped saved prop',item.modelKey,e);}}
   }
 
   serialize() {
-    return this.props.map(obj=>({kind:'prop',id:obj.userData.id,modelKey:obj.userData.modelKey,x:obj.position.x,y:obj.position.y,z:obj.position.z,rx:obj.rotation.x,ry:obj.rotation.y,rz:obj.rotation.z,physicsEnabled:obj.userData.physicsEnabled,frozen:obj.userData.frozen,scale:obj.userData.targetScale||1,groupId:obj.userData.groupId||null,spawnConfig:obj.userData.spawnConfig||null,spawnSourceId:obj.userData.spawnSourceId||null,allowUnderGround:!!obj.userData.allowUnderGround,logicDeviceType:obj.userData.logicDeviceType||null,logicConfig:obj.userData.logicConfig||null,signText:obj.userData.signText||'',logicTargetId:obj.userData.logicTargetId||null}));
+    return this.props.filter(obj=>!obj.userData?.ghost&&!obj.userData?.placementPreview).map(obj=>({kind:'prop',id:obj.userData.id,modelKey:obj.userData.modelKey,x:obj.position.x,y:obj.position.y,z:obj.position.z,rx:obj.rotation.x,ry:obj.rotation.y,rz:obj.rotation.z,physicsEnabled:obj.userData.physicsEnabled,frozen:obj.userData.frozen,scale:obj.userData.targetScale||1,groupId:obj.userData.groupId||null,spawnConfig:obj.userData.spawnConfig||null,spawnSourceId:obj.userData.spawnSourceId||null,allowUnderGround:!!obj.userData.allowUnderGround,mass:obj.userData.mass,friction:obj.userData.friction,restitution:obj.userData.restitution,logicDeviceType:obj.userData.logicDeviceType||null,logicConfig:obj.userData.logicConfig||null,signText:obj.userData.signText||'',logicTargetId:obj.userData.logicTargetId||null}));
   }
 }

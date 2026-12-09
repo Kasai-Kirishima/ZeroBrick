@@ -62,7 +62,7 @@ export class UIManager {
     const cross=this.byId('crosshair');if(cross)cross.classList.toggle('hidden',!value);
     this.settings.showCrosshair=!!value;
   }
-  setSpawnOpen(open){const wasOpen=this.isSpawnOpen();open=!!open;this.byId('spawn-panel').classList.toggle('hidden',!open);if(open){this.renderSpawnTab(this.spawnTab);}this.syncToolDock();if(wasOpen!==open)this.callbacks.onSpawnOpenChange?.(open);}
+  setSpawnOpen(open){const wasOpen=this.isSpawnOpen();open=!!open;this.byId('spawn-panel').classList.toggle('hidden',!open);this.byId('game-screen')?.classList.toggle('spawn-open',open);if(open){this.renderSpawnTab(this.spawnTab);}this.syncToolDock();if(wasOpen!==open)this.callbacks.onSpawnOpenChange?.(open);}
   setSitAvailability(available){const button=this.byId('mobile-interact');if(!button)return;button.classList.toggle('near-seat',!!available);button.title=available?'Сесть / встать (E)':'Взаимодействовать (E)';}
   setWeaponEquipped(value){
     this.byId('vintar-btn')?.classList.toggle('selected',!!value);
@@ -595,7 +595,7 @@ export class UIManager {
     const gravityMode=e.target.closest('[data-gravity-mode]');if(gravityMode){this.callbacks.onGravityMode?.(gravityMode.dataset.gravityMode);this.setGravityMode(gravityMode.dataset.gravityMode);return;}
     const toolPanel=e.target.closest('[data-tool-panel]');if(toolPanel){this.activeToolPanel=toolPanel.dataset.toolPanel;this.renderSpawnTab('tools');return;}
     const category=e.target.closest('[data-category]');if(category){this.spawnCategory=category.dataset.category;this.renderSpawnTab('props');return;}
-    const prop=e.target.closest('[data-spawn-prop]');if(prop){const key=prop.dataset.spawnProp;if(key)this.callbacks.onSpawnProp?.(key);return;}
+    const prop=e.target.closest('[data-spawn-prop]');if(prop){const key=prop.dataset.spawnProp;if(key){this.callbacks.onSpawnProp?.(key);this.setSpawnOpen(false);}return;}
     if(e.target.closest('[data-equip-weapon]')){this.callbacks.onEquipWeapon?.();this.selectToolButton('vintar-btn');return;}
     if(e.target.closest('[data-equip-gravity]')){this.callbacks.onEquipGravityPistol?.();this.selectToolButton('gravipistol-btn');return;}
     if(e.target.closest('[data-equip-blueprint]')){this.callbacks.onToolMode?.('blueprint');this.selectToolButton('blueprint-btn');return;}
