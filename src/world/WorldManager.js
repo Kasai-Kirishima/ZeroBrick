@@ -293,6 +293,7 @@ export class WorldManager {
     const weightedCenter=new THREE.Vector3();
     let totalVolume=0,massParts=0;
     const parts=[];
+    const compoundLocalBox=new THREE.Box3().makeEmpty();
     root.traverse(node=>{
       if(!node.isMesh||!node.geometry||node.visible===false)return;
       const geometry=node.geometry;
@@ -300,6 +301,7 @@ export class WorldManager {
       if(!geometry.boundingBox||geometry.boundingBox.isEmpty())return;
       localMatrix.copy(inverseRoot).multiply(node.matrixWorld);
       localBox.copy(geometry.boundingBox).applyMatrix4(localMatrix);
+      compoundLocalBox.union(localBox);
       localBox.getSize(size);localBox.getCenter(center);
       const volume=Math.max(1e-5,size.x*size.y*size.z);
       parts.push({center:center.clone(),size:size.clone(),volume});
@@ -315,7 +317,10 @@ export class WorldManager {
       iy+=w*((part.size.x**2+part.size.z**2)/12+dx*dx+dz*dz);
       iz+=w*((part.size.x**2+part.size.y**2)/12+dx*dx+dy*dy);
     }
-    return {centerOfMassLocal:weightedCenter,inertiaLocal:new THREE.Vector3(Math.max(.12,ix),Math.max(.12,iy),Math.max(.12,iz)),massParts,massDistribution:parts.map(part=>({center:part.center.clone(),massShare:part.volume/Math.max(totalVolume,1e-6)})),supportHalfX:parts.reduce((v,a)=>Math.max(v,Math.abs(a.center.x)+a.size.x*.5),.08),supportHalfZ:parts.reduce((v,a)=>Math.max(v,Math.abs(a.center.z)+a.size.z*.5),.08)};
+    const colliderCenterLocal=compoundLocalBox.isEmpty()?weightedCenter.clone():compoundLocalBox.getCenter(new THREE.Vector3());
+    const colliderHalfExtents=compoundLocalBox.isEmpty()?new THREE.Vector3(.25,.25,.25):compoundLocalBox.getSize(new THREE.Vector3()).multiplyScalar(.5);
+    colliderHalfExtents.set(Math.max(.035,colliderHalfExtents.x),Math.max(.035,colliderHalfExtents.y),Math.max(.035,colliderHalfExtents.z));
+    return {centerOfMassLocal:weightedCenter,inertiaLocal:new THREE.Vector3(Math.max(.12,ix),Math.max(.12,iy),Math.max(.12,iz)),colliderCenterLocal,colliderHalfExtents,massParts,massDistribution:parts.map(part=>({center:part.center.clone(),massShare:part.volume/Math.max(totalVolume,1e-6)})),supportHalfX:parts.reduce((v,a)=>Math.max(v,Math.abs(a.center.x)+a.size.x*.5),.08),supportHalfZ:parts.reduce((v,a)=>Math.max(v,Math.abs(a.center.z)+a.size.z*.5),.08)};
   }
 
   async addProp(key,position,options={}) {
@@ -340,20 +345,6 @@ export class WorldManager {
     let finalSize=finalBox.getSize(new THREE.Vector3());
     if(!Number.isFinite(finalSize.x+finalSize.y+finalSize.z)||Math.max(finalSize.x,finalSize.y,finalSize.z)>18)throw new Error(`Модель ${key} слишком большая или имеет некорректные размеры`);
     const physicsEnabled=options.physicsEnabled??false;
-    const minHorizontal=Math.max(.06,Math.min(finalSize.x,finalSize.z));
-    const unstableStanding=finalSize.y/minHorizontal>2.4;
-    let tipAxis=finalSize.x>=finalSize.z?'x':'z';
-    let tipSign=(Math.sin((safePosition.x*12.9898)+(safePosition.z*78.233)+(key.length*4.12))>=0)?1:-1;
-    const currentUp=new THREE.Vector3(0,1,0).applyQuaternion(root.quaternion);
-    const currentLean=Math.hypot(currentUp.x,currentUp.z);
-    if(physicsEnabled&&unstableStanding&&currentLean<.12){
-      // An exactly upright wall is a mathematical equilibrium, not a stable
-      // real-world placement. Add a tiny deterministic lean so gravity can tip it.
-      root.rotation[tipAxis]+=tipSign*.10;
-      root.updateMatrixWorld(true);finalBox.setFromObject(root);
-      if(finalBox.min.y<0&&!allowUnderGround){root.position.y-=finalBox.min.y;root.updateMatrixWorld(true);finalBox.setFromObject(root);}
-      finalSize=finalBox.getSize(new THREE.Vector3());
-    }
     const halfX=Math.max(.08,finalSize.x*.5),halfZ=Math.max(.08,finalSize.z*.5);
     root.position.x=THREE.MathUtils.clamp(root.position.x,-this.worldHalf+halfX+.2,this.worldHalf-halfX-.2);
     root.position.z=THREE.MathUtils.clamp(root.position.z,-this.worldHalf+halfZ+.2,this.worldHalf-halfZ-.2);
@@ -362,13 +353,12 @@ export class WorldManager {
     const mass=THREE.MathUtils.clamp(Number(options.mass??meta.mass)||Math.max(.1,finalSize.x*finalSize.y*finalSize.z*12),.1,500);
     const inertiaLocal=properties.inertiaLocal.multiplyScalar(mass);
     const initialAngular=new THREE.Vector3();
-    if(physicsEnabled&&unstableStanding&&currentLean<.12)initialAngular[tipAxis]=tipSign*.16;
     root.userData={
       id:options.id||crypto.randomUUID?.()||`${Date.now()}_${Math.random()}`,kind:'prop',modelKey:key,label:meta.label,
       physicsEnabled,frozen:options.frozen??false,velocity:new THREE.Vector3(),angularVelocity:initialAngular,sleeping:false,
       halfX,halfZ,height:Math.max(.12,finalSize.y),bottomOffset:finalBox.min.y-root.position.y,
-      mass,friction:THREE.MathUtils.clamp(Number(options.friction??meta.friction)||.68,.12,.92),restitution:THREE.MathUtils.clamp(Number(options.restitution??meta.restitution)||0,0,.88),centerOfMassLocal:properties.centerOfMassLocal,inertiaLocal,massParts:properties.massParts,massDistribution:properties.massDistribution,
-      supportHalfX:properties.supportHalfX,supportHalfZ:properties.supportHalfZ,unstableStanding,
+      mass,friction:THREE.MathUtils.clamp(Number(options.friction??meta.friction??.68),0,.92),restitution:THREE.MathUtils.clamp(Number(options.restitution??meta.restitution??0),0,.72),centerOfMassLocal:properties.centerOfMassLocal,inertiaLocal,colliderCenterLocal:properties.colliderCenterLocal,colliderHalfExtents:properties.colliderHalfExtents,massParts:properties.massParts,massDistribution:properties.massDistribution,
+      supportHalfX:properties.supportHalfX,supportHalfZ:properties.supportHalfZ,unstableStanding:false,
       seat:!!meta.seat,seatType:meta.seatType||null,seatTopY:meta.seat?THREE.MathUtils.clamp(finalSize.y*(meta.seatTopRatio||.72),.35,1.25):null,
       groupId:options.groupId||null,spawnConfig:options.spawnConfig||null,spawnSourceId:options.spawnSourceId||null,isSpawner:!!options.spawnConfig,spawnTimer:0,
       targetScale:target,allowUnderGround,logicDeviceType:options.logicDeviceType||meta.logicDeviceType||null,logicConfig:options.logicConfig||null,signText:String(options.signText||'').slice(0,160),logicTargetId:options.logicTargetId||null
@@ -388,8 +378,8 @@ export class WorldManager {
     clone.userData={...options,id,kind:'prop',modelKey:key,label:options.label||key,velocity:new THREE.Vector3(),angularVelocity:new THREE.Vector3(),sleeping:false,
       physicsEnabled:!!options.physicsEnabled,frozen:!!options.frozen,
       halfX:options.halfX??Math.max(.08,size.x*.5),halfZ:options.halfZ??Math.max(.08,size.z*.5),height:options.height??Math.max(.12,size.y),
-      centerOfMassLocal:options.centerOfMassLocal??properties.centerOfMassLocal,inertiaLocal:cloneInertia,mass:cloneMass,friction:THREE.MathUtils.clamp(Number(options.friction)||.68,.12,.92),restitution:THREE.MathUtils.clamp(Number(options.restitution)||0,0,.88),massParts:options.massParts??properties.massParts,massDistribution:options.massDistribution??properties.massDistribution,
-      supportHalfX:options.supportHalfX??properties.supportHalfX,supportHalfZ:options.supportHalfZ??properties.supportHalfZ,unstableStanding:options.unstableStanding??(size.y/Math.max(.06,Math.min(size.x,size.z))>2.4),bottomOffset:options.bottomOffset??(box.min.y-clone.position.y)};
+      centerOfMassLocal:options.centerOfMassLocal??properties.centerOfMassLocal,inertiaLocal:cloneInertia,colliderCenterLocal:options.colliderCenterLocal??properties.colliderCenterLocal,colliderHalfExtents:options.colliderHalfExtents??properties.colliderHalfExtents,mass:cloneMass,friction:THREE.MathUtils.clamp(Number(options.friction??.68),0,.92),restitution:THREE.MathUtils.clamp(Number(options.restitution??0),0,.72),massParts:options.massParts??properties.massParts,massDistribution:options.massDistribution??properties.massDistribution,
+      supportHalfX:options.supportHalfX??properties.supportHalfX,supportHalfZ:options.supportHalfZ??properties.supportHalfZ,unstableStanding:false,bottomOffset:options.bottomOffset??(box.min.y-clone.position.y)};
     this.scene.add(clone);this.props.push(clone);return clone;
   }
 

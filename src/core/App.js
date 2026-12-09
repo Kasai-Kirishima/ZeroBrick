@@ -46,7 +46,8 @@ export class App {
     this.tools=new ToolSystem(this.world,this.camera,this.player,this.ui);this.tools.canRepeatPlacement=()=>!this.settings.limitObjects||this.world.props.filter(p=>!p.userData?.ghost).length<this.settings.objectLimit;
     this.nexbots=new NexbotSystem(this.world,this.player,this.ui);this.logic=new WorldLogicSystem(this.world,this.player,this.nexbots,this.ui,()=>this.settings);this.weapon=new WeaponSystem(this.world,this.camera,this.player,this.avatar,this.nexbots,this.ui,this.audio);this.gravityTool=new GravityToolSystem(this.world,this.camera,this.player,this.avatar,this.ui);
     this.tools.onPlacementCommit=(object,key,config)=>{if(key==='LogicSpawner')this.configureSpawner(object,config.spawnConfig||{});else if(object.userData.logicDeviceType)this.logic.registerDevice(object,config||{});this.ui.setStats({objects:this.world.props.length,map:this.currentMap,nexbots:this.nexbots.items.length});this.audio.play('spawn');};
-    this.currentMap='FlatGrass';this.paused=false;this.gameReady=false;this.fpsFrames=0;this.fpsTimer=0;this.fps=0;this.lastFrame=performance.now();this.elapsed=0;this.spawnSelectionRequest=0;this.lastSeatCheck=0;this.adaptiveScale=1;this.adaptiveTimer=0;this.adaptiveFrames=0;this.lastQualityApply=0;this.lastWorldRender=0;this.lastRenderAt=0;
+    this.currentMap='FlatGrass';this.paused=false;this.gameReady=false;this.fpsFrames=0;this.fpsSampleStart=performance.now();this.fps=0;this.frameTimeMs=0;this.lastFrame=performance.now();this.elapsed=0;this.spawnSelectionRequest=0;this.lastSeatCheck=0;this.adaptiveScale=1;this.adaptiveTimer=0;this.adaptiveFrames=0;this.lastQualityApply=0;this.lastWorldRender=0;this.lastRenderAt=0;
+    document.addEventListener('visibilitychange',()=>{const t=performance.now();this.fpsFrames=0;this.fpsSampleStart=t;this.lastFrame=t;});
     this.bindCallbacks();this.bindWorldInputs();this.applySettings();this.registerServiceWorker();
     this.world.start('FlatGrass').then(()=>{
       if(!this.gameReady && ['main-menu','single-menu'].includes(this.ui.activeScreen))return this.addMenuProps();
@@ -343,7 +344,7 @@ export class App {
 
   updateSettings(settings){
     this.settings=settings;if(this.isCoarseInput&&settings.adaptiveResolution===false)this.adaptiveScale=1;this.input.setBindings(settings.keyBindings||{});this.input.setCrouchToggle?.(settings.crouchToggle===true);this.player.setCameraDistance(settings.cameraDistance);this.player.setLookSensitivity(settings.cameraSensitivity||1.15);this.player.setFov(settings.fov||78);this.physics.setSettings(settings);this.audio.update(settings);this.applyRenderQuality();if(!!settings.antialias!==this.antialiasApplied)this.ui.toast('Сглаживание применится после перезапуска игры.');
-    if(settings.showFPS)this.ui.setFps(this.fps);this.ui.setStats({objects:this.world.props.length,map:this.currentMap,nexbots:this.nexbots.items.length});
+    if(settings.showFPS)this.ui.setFps(this.fps,this.frameTimeMs);this.ui.setStats({objects:this.world.props.length,map:this.currentMap,nexbots:this.nexbots.items.length});
   }
   applySettings(){this.input.setCrouchToggle?.(this.settings.crouchToggle===true);this.applyRenderQuality();this.physics.setSettings(this.settings);}
   applyRenderQuality(){this.world.applyQuality({...this.settings,resolutionScale:this.adaptiveScale});}
@@ -353,7 +354,7 @@ export class App {
 
   animate(now){
     requestAnimationFrame(this.animate);
-    const dt=Math.min(.10,Math.max(.001,(now-this.lastFrame)/1000));this.lastFrame=now;this.elapsed+=dt;
+    const realFrameDt=Math.max(0,(now-this.lastFrame)/1000);const dt=Math.min(.10,Math.max(.001,realFrameDt));this.lastFrame=now;this.elapsed+=dt;
     if(this.gameReady&&!this.paused){this.physics.update(dt);this.player.update(dt);this.avatar.update(dt,this.player,this.input.getMovement());this.tools.update(dt);this.nexbots.update(dt);this.logic.update(dt);this.weapon.update(dt);this.gravityTool.update(dt);if(this.player.downed&&!this.paused){this.pause();this.ui.toast('Здоровье закончилось — выбери «Переродиться» в паузе');}if(this.elapsed-this.lastSeatCheck>.25){this.lastSeatCheck=this.elapsed;this.ui.setSitAvailability(!!this.world.findNearbySeat(this.player.position,2.5)||this.player.sitting);}}
     else if(this.ui.activeScreen!=='game-screen'){}
     if(!this.paused&&(this.gameReady||this.ui.activeScreen==='main-menu'))this.world.update(dt);
@@ -363,7 +364,7 @@ export class App {
     // Uncapped render loop: render once per requestAnimationFrame. The browser and
     // display refresh rate determine the physical maximum; no artificial FPS gate.
     const hidden=document.visibilityState==='hidden';
-    if(!hidden){this.renderer.clear();this.renderer.render(this.world.scene,this.camera);if(this.gameReady&&this.avatar?.visible&&!this.paused){this.avatar.syncOverlayCamera();this.renderer.clearDepth();this.renderer.render(this.avatar.fpScene,this.camera);}this.lastWorldRender=now;this.lastRenderAt=now;this.fpsFrames++;this.fpsTimer+=dt;if(this.gameReady&&!this.paused)this.adaptiveFrames++;}
+    if(!hidden){this.renderer.clear();this.renderer.render(this.world.scene,this.camera);if(this.gameReady&&this.avatar?.visible&&!this.paused){this.avatar.syncOverlayCamera();this.renderer.clearDepth();this.renderer.render(this.avatar.fpScene,this.camera);}this.lastWorldRender=now;this.lastRenderAt=now;this.fpsFrames++;if(this.gameReady&&!this.paused)this.adaptiveFrames++;}
     if(this.gameReady&&!this.paused&&!hidden)this.adaptiveTimer+=dt;
     if(this.isCoarseInput&&this.settings.adaptiveResolution!==false&&!hidden&&this.adaptiveTimer>=2.5){
       const observed=this.adaptiveFrames/this.adaptiveTimer;
@@ -374,6 +375,8 @@ export class App {
       if(Math.abs(next-this.adaptiveScale)>.005){this.adaptiveScale=next;this.applyRenderQuality();}
       this.adaptiveTimer=0;this.adaptiveFrames=0;
     }
-    if(this.fpsTimer>=.5){this.fps=Math.round(this.fpsFrames/this.fpsTimer);this.fpsFrames=0;this.fpsTimer=0;if(this.settings.showFPS)this.ui.setFps(this.fps);if(this.settings.showStats)this.ui.setStats({objects:this.world.props.length,map:this.currentMap,nexbots:this.nexbots.items.length});}
+    if(hidden){this.fpsFrames=0;this.fpsSampleStart=now;}
+    const fpsWindow=Math.max(0,(now-this.fpsSampleStart)/1000);
+    if(!hidden&&fpsWindow>=.65){this.fps=this.fpsFrames/fpsWindow;this.frameTimeMs=this.fpsFrames>0?(fpsWindow*1000/this.fpsFrames):0;this.fpsFrames=0;this.fpsSampleStart=now;if(this.settings.showFPS)this.ui.setFps(this.fps,this.frameTimeMs);if(this.settings.showStats)this.ui.setStats({objects:this.world.props.length,map:this.currentMap,nexbots:this.nexbots.items.length});}
   }
 }

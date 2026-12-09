@@ -1,8 +1,7 @@
 import * as THREE from 'three';
 
-// Bounded fixed-step prop physics. Collision response is deliberately inelastic:
-// contact removes inward velocity rather than adding energy. Model mass properties
-// are supplied by WorldManager from every mesh part, not a single root point.
+// Bounded fixed-step prop physics. Narrow-phase contacts use oriented bounds (SAT),
+// point velocities and world-space inertia. Mesh roots rotate around their centre of mass.
 export class PhysicsSystem {
   constructor(world, settings = {}) {
     this.world = world;
@@ -42,10 +41,39 @@ export class PhysicsSystem {
     this._sweepMin = new THREE.Vector3();
     this._sweepMax = new THREE.Vector3();
     this._sweepDisplacement = new THREE.Vector3();
+    this._normal = new THREE.Vector3();
+    this._relativeVelocity = new THREE.Vector3();
+    this._pointVelocityA = new THREE.Vector3();
+    this._pointVelocityB = new THREE.Vector3();
+    this._tangent = new THREE.Vector3();
+    this._pointImpulse = new THREE.Vector3();
+    this._rA = new THREE.Vector3();
+    this._rB = new THREE.Vector3();
+    this._obbA = { center:new THREE.Vector3(), half:new THREE.Vector3(), axes:[new THREE.Vector3(),new THREE.Vector3(),new THREE.Vector3()] };
+    this._obbB = { center:new THREE.Vector3(), half:new THREE.Vector3(), axes:[new THREE.Vector3(),new THREE.Vector3(),new THREE.Vector3()] };
+    this._satAxes = Array.from({length:15},()=>new THREE.Vector3());
+    this._satResult = { normal:new THREE.Vector3(), point:new THREE.Vector3(), depth:0 };
+    this._supportA = new THREE.Vector3();
+    this._supportB = new THREE.Vector3();
+    this._fallbackBoxA = new THREE.Box3();
+    this._fallbackBoxB = new THREE.Box3();
+    this._zero = new THREE.Vector3();
     this.dynamicScratch = [];
     this.boxLookup = new Map();
     this.gridLookup = new Map();
     this.candidateScratch = new Set();
+    this.propIndices = new Map();
+    this.activeBodies = new Set();
+    this.groundedBodies = new Set();
+    this._moveA = new THREE.Vector3();
+    this._moveB = new THREE.Vector3();
+    this._relativeMove = new THREE.Vector3();
+    this._impactCenterA = new THREE.Vector3();
+    this._impactCenterB = new THREE.Vector3();
+    this._floorPoint = new THREE.Vector3();
+    this._floorAccum = new THREE.Vector3();
+    this._floorVertex = new THREE.Vector3();
+    this._floorNormal = new THREE.Vector3(0, 1, 0);
   }
 
   setGravity(value) {
@@ -90,20 +118,197 @@ export class PhysicsSystem {
     return box;
   }
 
-  applyTorque(obj, torque, scale = 1) {
-    const d = obj.userData;
-    const inertia = d.inertiaLocal;
-    if (!inertia) return;
-    this._qInv.copy(obj.quaternion).invert();
-    this._localTorque.copy(torque).applyQuaternion(this._qInv);
-    this._localDelta.set(
-      this._localTorque.x / Math.max(0.12, inertia.x),
-      this._localTorque.y / Math.max(0.12, inertia.y),
-      this._localTorque.z / Math.max(0.12, inertia.z)
-    ).multiplyScalar(scale).applyQuaternion(obj.quaternion);
-    d.angularVelocity.add(this._localDelta).clampLength(0, this.maxAngularSpeed);
+  getCenterOfMassWorld(obj, out) {
+    const d = obj.userData || {};
+    obj.updateMatrixWorld(true);
+    if (d.centerOfMassLocal?.isVector3) return out.copy(d.centerOfMassLocal).applyMatrix4(obj.matrixWorld);
+    return out.copy(obj.position);
   }
 
+  rotateAroundCenterOfMass(obj, deltaRotation) {
+    const d = obj.userData || {};
+    if (!d.centerOfMassLocal?.isVector3) {
+      obj.quaternion.premultiply(deltaRotation).normalize();
+      return;
+    }
+    // A rigid body rotates around its centre of mass, not the model's bottom pivot.
+    // Keeping the COM fixed prevents long props from orbiting/jumping while tipping.
+    this.getCenterOfMassWorld(obj, this._comWorld);
+    obj.quaternion.premultiply(deltaRotation).normalize();
+    this._localDelta.copy(d.centerOfMassLocal).multiply(obj.scale).applyQuaternion(obj.quaternion);
+    obj.position.copy(this._comWorld).sub(this._localDelta);
+  }
+
+  applyInverseInertiaWorld(obj, torque, out) {
+    const inertia = obj.userData?.inertiaLocal;
+    if (!inertia) return out.set(0, 0, 0);
+    this._qInv.copy(obj.quaternion).invert();
+    out.copy(torque).applyQuaternion(this._qInv);
+    out.set(
+      out.x / Math.max(0.12, inertia.x),
+      out.y / Math.max(0.12, inertia.y),
+      out.z / Math.max(0.12, inertia.z)
+    );
+    return out.applyQuaternion(obj.quaternion);
+  }
+
+  getPointVelocity(obj, point, out, leverOut) {
+    const d = obj.userData || {};
+    out.copy(d.velocity?.isVector3 ? d.velocity : this._zero);
+    this.getCenterOfMassWorld(obj, this._comWorld);
+    leverOut.subVectors(point, this._comWorld);
+    if (d.angularVelocity?.isVector3) {
+      this._contact.crossVectors(d.angularVelocity, leverOut);
+      out.add(this._contact);
+    }
+    return out;
+  }
+
+  getAngularInverseMass(obj, lever, axis) {
+    if (!obj.userData?.inertiaLocal) return 0;
+    this._worldTorque.crossVectors(lever, axis);
+    this.applyInverseInertiaWorld(obj, this._worldTorque, this._localDelta);
+    this._contact.crossVectors(this._localDelta, lever);
+    return Math.max(0, axis.dot(this._contact));
+  }
+
+  applyPointImpulse(obj, impulse, lever, mass) {
+    const d = obj.userData || {};
+    d.velocity ||= new THREE.Vector3();
+    d.angularVelocity ||= new THREE.Vector3();
+    d.velocity.addScaledVector(impulse, 1 / Math.max(0.1, mass));
+    this._worldTorque.crossVectors(lever, impulse);
+    this.applyInverseInertiaWorld(obj, this._worldTorque, this._localDelta);
+    d.angularVelocity.add(this._localDelta).clampLength(0, this.maxAngularSpeed);
+    d.sleeping = false;
+    d._stableTimer = 0;
+  }
+
+  fillOBB(obj, target, fallbackBox) {
+    const d = obj.userData || {};
+    obj.updateMatrixWorld(true);
+    if (d.colliderCenterLocal?.isVector3 && d.colliderHalfExtents?.isVector3) {
+      target.center.copy(d.colliderCenterLocal).applyMatrix4(obj.matrixWorld);
+      target.half.copy(d.colliderHalfExtents).multiply(obj.scale);
+      target.axes[0].set(1,0,0).applyQuaternion(obj.quaternion).normalize();
+      target.axes[1].set(0,1,0).applyQuaternion(obj.quaternion).normalize();
+      target.axes[2].set(0,0,1).applyQuaternion(obj.quaternion).normalize();
+      return target;
+    }
+    // Backward-compatible fallback for older saved clones without local shape data.
+    fallbackBox.setFromObject(obj);
+    fallbackBox.getCenter(target.center);
+    fallbackBox.getSize(target.half).multiplyScalar(0.5);
+    target.axes[0].set(1,0,0);target.axes[1].set(0,1,0);target.axes[2].set(0,0,1);
+    return target;
+  }
+
+  obbContact(a, b) {
+    const A = this.fillOBB(a, this._obbA, this._fallbackBoxA);
+    const B = this.fillOBB(b, this._obbB, this._fallbackBoxB);
+    const axes = this._satAxes;
+    let count = 0;
+    for (let i=0;i<3;i++) axes[count++].copy(A.axes[i]);
+    for (let i=0;i<3;i++) axes[count++].copy(B.axes[i]);
+    for (let i=0;i<3;i++) for (let j=0;j<3;j++) {
+      const axis=axes[count++].crossVectors(A.axes[i],B.axes[j]);
+      if(axis.lengthSq()<1e-8){count--;continue;}
+      axis.normalize();
+    }
+    const delta=this._otherCenter.subVectors(A.center,B.center);
+    let minOverlap=Infinity;
+    const best=this._satResult.normal;
+    for(let i=0;i<count;i++){
+      const axis=axes[i];
+      const ra=A.half.x*Math.abs(axis.dot(A.axes[0]))+A.half.y*Math.abs(axis.dot(A.axes[1]))+A.half.z*Math.abs(axis.dot(A.axes[2]));
+      const rb=B.half.x*Math.abs(axis.dot(B.axes[0]))+B.half.y*Math.abs(axis.dot(B.axes[1]))+B.half.z*Math.abs(axis.dot(B.axes[2]));
+      const signedDistance=delta.dot(axis);
+      const overlap=ra+rb-Math.abs(signedDistance);
+      if(overlap<=0)return null;
+      if(overlap<minOverlap){minOverlap=overlap;best.copy(axis);if(signedDistance<0)best.negate();}
+    }
+    if(!Number.isFinite(minOverlap))return null;
+    // Approximate one stable contact point from the two OBB support points.
+    this._supportA.copy(A.center);
+    this._supportB.copy(B.center);
+    for(let i=0;i<3;i++){
+      const sa=-best.dot(A.axes[i])>=0?1:-1;
+      const sb= best.dot(B.axes[i])>=0?1:-1;
+      this._supportA.addScaledVector(A.axes[i],A.half.getComponent(i)*sa);
+      this._supportB.addScaledVector(B.axes[i],B.half.getComponent(i)*sb);
+    }
+    this._satResult.point.copy(this._supportA).add(this._supportB).multiplyScalar(0.5);
+    this._satResult.depth=minOverlap;
+    return this._satResult;
+  }
+
+  resolveGroundContact(obj, data, mass, box) {
+    // The old floor response only lifted the AABB vertically and erased Y
+    // velocity. That removed penetration but could not transfer angular impulse
+    // when a tilted prop landed on an edge or corner.
+    const shape = this.fillOBB(obj, this._obbA, this._fallbackBoxA);
+    let minY = Infinity;
+    let count = 0;
+    this._floorAccum.set(0, 0, 0);
+    for (let sx = -1; sx <= 1; sx += 2) {
+      for (let sy = -1; sy <= 1; sy += 2) {
+        for (let sz = -1; sz <= 1; sz += 2) {
+          this._floorVertex.copy(shape.center)
+            .addScaledVector(shape.axes[0], sx * shape.half.x)
+            .addScaledVector(shape.axes[1], sy * shape.half.y)
+            .addScaledVector(shape.axes[2], sz * shape.half.z);
+          if (this._floorVertex.y < minY - 0.0002) {
+            minY = this._floorVertex.y;
+            this._floorAccum.copy(this._floorVertex);
+            count = 1;
+          } else if (Math.abs(this._floorVertex.y - minY) <= 0.0002) {
+            this._floorAccum.add(this._floorVertex);
+            count++;
+          }
+        }
+      }
+    }
+    if (count > 0) {
+      this._floorPoint.copy(this._floorAccum).multiplyScalar(1 / count);
+      this._floorPoint.y = 0;
+      this._floorNormal.set(0, 1, 0);
+      this.getPointVelocity(obj, this._floorPoint, this._pointVelocityA, this._rA);
+      const normalSpeed = this._pointVelocityA.y;
+      let normalImpulse = 0;
+      if (normalSpeed < -0.015) {
+        const restitution = THREE.MathUtils.clamp(Number(data.restitution) || 0, 0, 0.12);
+        const effectiveMass = 1 / mass + this.getAngularInverseMass(obj, this._rA, this._floorNormal);
+        normalImpulse = -(1 + restitution) * normalSpeed / Math.max(1e-6, effectiveMass);
+        this._pointImpulse.copy(this._floorNormal).multiplyScalar(normalImpulse);
+        this.applyPointImpulse(obj, this._pointImpulse, this._rA, mass);
+
+        // Ground friction acts at the same point and cannot exceed μ times the
+        // supporting normal impulse, so it will not create a sudden lateral hop.
+        this.getPointVelocity(obj, this._floorPoint, this._pointVelocityA, this._rA);
+        this._tangent.set(this._pointVelocityA.x, 0, this._pointVelocityA.z);
+        const tangentSpeed = this._tangent.length();
+        if (tangentSpeed > 0.012) {
+          this._tangent.multiplyScalar(1 / tangentSpeed);
+          const tangentMass = 1 / mass + this.getAngularInverseMass(obj, this._rA, this._tangent);
+          const friction = THREE.MathUtils.clamp(Number(data.friction ?? 0.68), 0, 0.82);
+          const jt = THREE.MathUtils.clamp(-tangentSpeed / Math.max(1e-6, tangentMass), -normalImpulse * friction, normalImpulse * friction);
+          this._pointImpulse.copy(this._tangent).multiplyScalar(jt);
+          this.applyPointImpulse(obj, this._pointImpulse, this._rA, mass);
+        }
+      }
+    }
+
+    // Correct only the remaining geometric penetration after the contact impulse.
+    if (box.min.y < 0) {
+      obj.position.y -= box.min.y;
+      obj.updateMatrixWorld(true);
+      box.setFromObject(obj);
+    }
+    if (data.velocity.y <= 0.035) {
+      data.velocity.y = 0;
+      this.groundedBodies.add(obj);
+    }
+  }
 
   // Continuous swept-AABB test. This is a conservative box-based CCD fallback
   // for fast props; it prevents a thin wall from being skipped between fixed steps.
@@ -128,271 +333,325 @@ export class PhysicsSystem {
 
   step(step) {
     const props = this.world.props;
-    const dynamic = this.dynamicScratch;dynamic.length=0;
-    const boxes = this.boxLookup;boxes.clear();
-    const grid = this.gridLookup;grid.clear();
-    const cell = n => Math.floor(n / this.cellSize);
-    const key = (x, z) => `${x},${z}`;
+    const dynamic = this.dynamicScratch;
+    dynamic.length = 0;
+    this.boxLookup.clear();
+    this.gridLookup.clear();
+    this.propIndices.clear();
+    this.activeBodies.clear();
+    this.groundedBodies.clear();
     let poolIndex = 0;
 
-    // Build one broadphase snapshot for this fixed step. It is refreshed again
-    // for moving neighbours immediately before narrow-phase intersection.
-    for (const obj of props) {
+    // Snapshot every collider before integrating anything. Contacts are solved
+    // only after all moving bodies have completed this fixed step.
+    for (let i = 0; i < props.length; i++) {
+      const obj = props[i];
       const d = obj.userData;
       if (!d || d.ghost || d.held) continue;
+      this.propIndices.set(obj, i);
       const box = this.getBox(obj, poolIndex++);
-      boxes.set(obj, box);
-      if (d.physicsEnabled && !d.frozen && !d.sleeping) dynamic.push(obj);
-      // Insert a swept horizontal AABB. A prop can cross a grid-cell boundary
-      // during this step; padding prevents fast-moving bodies from disappearing
-      // from the candidate set before the narrow-phase collision test.
-      const speed = d.velocity?.length?.() || 0;
-      const spin = d.angularVelocity?.length?.() || 0;
-      const radius = Math.max(box.getSize(this._otherCenter).length() * .5, .25);
-      const sweep = Math.min(1.0, .06 + speed * step + spin * radius * step);
-      const minX = cell(box.min.x - sweep), maxX = cell(box.max.x + sweep);
-      const minZ = cell(box.min.z - sweep), maxZ = cell(box.max.z + sweep);
-      for (let x = minX; x <= maxX; x++) for (let z = minZ; z <= maxZ; z++) {
-        const bucketKey = key(x, z);
-        let bucket = grid.get(bucketKey);
-        if (!bucket) grid.set(bucketKey, bucket = []);
-        bucket.push(obj);
+      this.boxLookup.set(obj, box);
+      d._stepStartPosition ||= new THREE.Vector3();
+      d._stepStartPosition.copy(obj.position);
+      d._stepStartBox ||= new THREE.Box3();
+      d._stepStartBox.copy(box);
+      if (d.physicsEnabled && !d.frozen && !d.sleeping) {
+        dynamic.push(obj);
+        this.activeBodies.add(obj);
       }
     }
-    if (!dynamic.length) { this.hasAwakeDynamic = false; return; }
+
+    if (!dynamic.length) {
+      this.hasAwakeDynamic = false;
+      return;
+    }
 
     const worldHalf = this.world.worldHalf;
+
+    // Phase 1 — semi-implicit Euler integration for every awake body.
     for (const obj of dynamic) {
       const d = obj.userData;
-      if (!d.physicsEnabled || d.frozen || d.held || d.ghost || d.sleeping) continue;
-      let box = boxes.get(obj);
+      if (!d?.physicsEnabled || d.frozen || d.held || d.ghost || d.sleeping) continue;
+      const box = this.boxLookup.get(obj);
       if (!box) continue;
       if (!(d.velocity instanceof THREE.Vector3)) d.velocity = new THREE.Vector3();
       if (!(d.angularVelocity instanceof THREE.Vector3)) d.angularVelocity = new THREE.Vector3();
       const mass = THREE.MathUtils.clamp(Number(d.mass) || 10, 0.1, 500);
-      d._stepStartPosition ||= new THREE.Vector3();d._stepStartPosition.copy(obj.position);
-      d._stepStartBox ||= new THREE.Box3();d._stepStartBox.copy(box);
       d.velocity.clampLength(0, this.maxLinearSpeed);
       d.angularVelocity.clampLength(0, this.maxAngularSpeed);
 
       d.velocity.y -= this.gravity * step;
       obj.position.addScaledVector(d.velocity, step);
 
-      // Angular velocity represents a world-space axis. It is tightly bounded;
-      // ground friction quickly kills yaw spin so chairs cannot rotate forever.
       const angularSpeed = d.angularVelocity.length();
       if (angularSpeed > 1e-5) {
         this._axis.copy(d.angularVelocity).multiplyScalar(1 / angularSpeed);
         this._rotationStep.setFromAxisAngle(this._axis, angularSpeed * step);
-        obj.quaternion.premultiply(this._rotationStep);
+        this.rotateAroundCenterOfMass(obj, this._rotationStep);
       }
       obj.updateMatrixWorld(true);
       box.setFromObject(obj);
 
-      let grounded = false;
-      if (!d.allowUnderGround && box.min.y < 0) {
-        obj.position.y -= box.min.y;
-        if (d.velocity.y < 0) {
-          const bounce=THREE.MathUtils.clamp(Number(d.restitution)||0,0,.88);
-          const impactSpeed=-d.velocity.y;
-          d.velocity.y=impactSpeed>.48&&bounce>.02?impactSpeed*bounce:0;
-          grounded=d.velocity.y<=.001;
-        }
-        d.velocity.x *= Math.exp(-5.5 * step);
-        d.velocity.z *= Math.exp(-5.5 * step);
-        d.angularVelocity.x *= Math.exp(-5.2 * step);
-        d.angularVelocity.y *= Math.exp(-14.0 * step);
-        d.angularVelocity.z *= Math.exp(-5.2 * step);
-        grounded = d.velocity.y <= .001;
-        obj.updateMatrixWorld(true);
-        box.setFromObject(obj);
-      }
+      // Solve ground contact at its lowest support point, including angular impulse.
+      if (!d.allowUnderGround && box.min.y < 0) this.resolveGroundContact(obj, d, mass, box);
 
-      // Hard world envelope prevents impulse accumulation from ever sending
-      // a prop into orbit or beyond the playable arena.
-      if (box.min.x < -worldHalf) { obj.position.x += -worldHalf - box.min.x; d.velocity.x = Math.max(0, d.velocity.x) * 0.02; }
-      if (box.max.x > worldHalf) { obj.position.x -= box.max.x - worldHalf; d.velocity.x = Math.min(0, d.velocity.x) * 0.02; }
-      if (box.min.z < -worldHalf) { obj.position.z += -worldHalf - box.min.z; d.velocity.z = Math.max(0, d.velocity.z) * 0.02; }
-      if (box.max.z > worldHalf) { obj.position.z -= box.max.z - worldHalf; d.velocity.z = Math.min(0, d.velocity.z) * 0.02; }
+      // Keep the playable world finite without injecting large rebound forces.
+      if (box.min.x < -worldHalf) {
+        obj.position.x += -worldHalf - box.min.x;
+        d.velocity.x = Math.max(0, d.velocity.x) * 0.015;
+      }
+      if (box.max.x > worldHalf) {
+        obj.position.x -= box.max.x - worldHalf;
+        d.velocity.x = Math.min(0, d.velocity.x) * 0.015;
+      }
+      if (box.min.z < -worldHalf) {
+        obj.position.z += -worldHalf - box.min.z;
+        d.velocity.z = Math.max(0, d.velocity.z) * 0.015;
+      }
+      if (box.max.z > worldHalf) {
+        obj.position.z -= box.max.z - worldHalf;
+        d.velocity.z = Math.min(0, d.velocity.z) * 0.015;
+      }
       if (obj.position.y > this.maxWorldHeight) {
         obj.position.y = this.maxWorldHeight;
-        d.velocity.y = Math.min(0, d.velocity.y) * 0.08;
-        d.velocity.x *= 0.35;d.velocity.z *= 0.35;
-        d.angularVelocity.multiplyScalar(0.2);
+        d.velocity.y = Math.min(0, d.velocity.y) * 0.05;
+        d.velocity.x *= 0.25;
+        d.velocity.z *= 0.25;
+        d.angularVelocity.multiplyScalar(0.25);
       }
       obj.updateMatrixWorld(true);
       box.setFromObject(obj);
+    }
 
-      const candidates = this.candidateScratch;candidates.clear();
-      const querySpeed = d.velocity.length();
-      const querySpin = d.angularVelocity.length();
-      const queryRadius = Math.max(box.getSize(this._otherCenter).length() * .5, .25);
-      const querySweep = Math.min(1.0, .06 + querySpeed * step + querySpin * queryRadius * step);
-      const minX = cell(box.min.x - querySweep), maxX = cell(box.max.x + querySweep);
-      const minZ = cell(box.min.z - querySweep), maxZ = cell(box.max.z + querySweep);
-      for (let x = minX; x <= maxX; x++) for (let z = minZ; z <= maxZ; z++) {
-        for (const other of (grid.get(key(x, z)) || [])) if (other !== obj) candidates.add(other);
-      }
-
-      // Final-position AABB overlap misses very fast objects that crossed a
-      // thin collider in one step. Search the swept path for the earliest hit.
-      let sweptContact=null;
-      const startPosition=d._stepStartPosition;
-      const displacement=this._sweepDisplacement.subVectors(obj.position,startPosition);
-      if(displacement.lengthSq()>.0004){
-        const startBox=d._stepStartBox;
-        for(const other of candidates){
-          const od=other.userData;if(!od||od.ghost||od.held)continue;
-          const otherBox=boxes.get(other);if(!otherBox)continue;
-          const startsOverlapped=startBox.min.x<otherBox.max.x-1e-6&&startBox.max.x>otherBox.min.x+1e-6&&startBox.min.y<otherBox.max.y-1e-6&&startBox.max.y>otherBox.min.y+1e-6&&startBox.min.z<otherBox.max.z-1e-6&&startBox.max.z>otherBox.min.z+1e-6;
-          if(startsOverlapped)continue;
-          if(box.intersectsBox(otherBox))continue;
-          const hit=this.sweepAABB(startBox,displacement,otherBox);
-          if(hit&&(!sweptContact||hit.time<sweptContact.hit.time))sweptContact={other,hit};
-        }
-        if(sweptContact){
-          const safeTime=Math.max(0,sweptContact.hit.time-.0015);
-          obj.position.copy(startPosition).addScaledVector(displacement,safeTime);
-          obj.updateMatrixWorld(true);box.setFromObject(obj);
+    // Rebuild broadphase from the whole step's swept bounds. This avoids the
+    // old order-dependent grid where an early object collided with a later
+    // object before that later object's transform had been integrated.
+    const grid = this.gridLookup;
+    const cell = n => Math.floor(n / this.cellSize);
+    const key = (x, z) => `${x},${z}`;
+    for (const obj of props) {
+      const d = obj.userData;
+      if (!d || d.ghost || d.held) continue;
+      const box = this.boxLookup.get(obj) || this.getBox(obj, poolIndex++);
+      this.boxLookup.set(obj, box);
+      d._physicsSweptBox ||= new THREE.Box3();
+      const swept = d._physicsSweptBox.copy(box);
+      if (d._stepStartBox) swept.union(d._stepStartBox);
+      const radius = Math.max(box.getSize(this._otherCenter).length() * 0.5, 0.25);
+      const speed = d.velocity?.length?.() || 0;
+      const spin = d.angularVelocity?.length?.() || 0;
+      swept.expandByScalar(Math.min(0.85, 0.025 + speed * step + spin * radius * step));
+      const minX = cell(swept.min.x), maxX = cell(swept.max.x);
+      const minZ = cell(swept.min.z), maxZ = cell(swept.max.z);
+      for (let x = minX; x <= maxX; x++) {
+        for (let z = minZ; z <= maxZ; z++) {
+          const bucketKey = key(x, z);
+          let bucket = grid.get(bucketKey);
+          if (!bucket) grid.set(bucketKey, bucket = []);
+          bucket.push(obj);
         }
       }
+    }
 
-      let contactCount = 0;
-      for (const other of candidates) {
-        if (contactCount >= 48) break;
-        const od = other.userData;
-        if (!od || od.ghost || od.held) continue;
-        let otherBox = boxes.get(other);
-        if (!otherBox) continue;
-        if (od.physicsEnabled && !od.frozen) {
-          other.updateMatrixWorld(true);
-          otherBox.setFromObject(other);
-        }
-        const isSwept=sweptContact?.other===other;
-        if (!box.intersectsBox(otherBox) && !isSwept) continue;
-
-        const px = Math.min(box.max.x - otherBox.min.x, otherBox.max.x - box.min.x);
-        const py = Math.min(box.max.y - otherBox.min.y, otherBox.max.y - box.min.y);
-        const pz = Math.min(box.max.z - otherBox.min.z, otherBox.max.z - box.min.z);
-        if (!isSwept && (px <= 0 || py <= 0 || pz <= 0)) continue;
-
-        const otherCanMove = !!od.physicsEnabled && !od.frozen && !od.held;
-        // A contact is an external interaction: wake a sleeping dynamic body
-        // before applying impulses, otherwise its new velocity would never be integrated.
-        if (otherCanMove && od.sleeping) { od.sleeping = false; od._stableTimer = 0; }
-        const otherMass = otherCanMove ? THREE.MathUtils.clamp(Number(od.mass) || 10, 0.1, 500) : Infinity;
-        const invA = 1 / mass;
-        const invB = otherCanMove ? 1 / otherMass : 0;
-        const invTotal = invA + invB;
-        const centerA = box.getCenter(this._contact);
-        const centerB = otherBox.getCenter(this._otherCenter);
-        let axis = isSwept?sweptContact.hit.axis:'y';
-        if(!isSwept){if (px < py && px <= pz) axis = 'x';else if (pz < py && pz < px) axis = 'z';}
-        const sign = isSwept?sweptContact.hit.sign:(Math.sign(centerA[axis] - centerB[axis]) || 1);
-        const penetration = isSwept?0:(axis === 'x' ? px : axis === 'y' ? py : pz);
-        const correction = isSwept?0:Math.max(0, penetration - 0.008) * 0.72;
-        if (correction > 0) {
-          obj.position[axis] += sign * correction * (invA / invTotal);
-          if (otherCanMove) {
-            other.position[axis] -= sign * correction * (invB / invTotal);
-            od.sleeping = false;
-            od._stableTimer = 0;
-            other.updateMatrixWorld(true);
-            otherBox.setFromObject(other);
-            other.updateMatrixWorld(true);
-            otherBox.setFromObject(other);
+    // Phase 2 — solve each unordered contact pair once per iteration. The old
+    // per-body loop solved A↔B twice and integrated B after its first impulse,
+    // which caused energy gain, jitter and objects hopping off contact stacks.
+    const solverIterations = 4;
+    for (let iteration = 0; iteration < solverIterations; iteration++) {
+      for (let i = 0; i < props.length; i++) {
+        const a = props[i];
+        const ad = a.userData;
+        if (!ad || ad.ghost || ad.held) continue;
+        const aSwept = ad._physicsSweptBox;
+        if (!aSwept) continue;
+        const candidates = this.candidateScratch;
+        candidates.clear();
+        const minX = cell(aSwept.min.x), maxX = cell(aSwept.max.x);
+        const minZ = cell(aSwept.min.z), maxZ = cell(aSwept.max.z);
+        for (let x = minX; x <= maxX; x++) {
+          for (let z = minZ; z <= maxZ; z++) {
+            for (const candidate of (grid.get(key(x, z)) || [])) {
+              if (candidate !== a) candidates.add(candidate);
+            }
           }
         }
 
-        const otherVelocity = od.velocity instanceof THREE.Vector3 ? od.velocity[axis] : 0;
-        const relative = (d.velocity[axis] - otherVelocity) * sign;
-        // Restitution is limited per body and capped; Coulomb friction is
-        // bounded by the normal impulse, so tangential
-        // velocity is reduced without multiplying an entire body's speed.
-        if (relative < 0) {
-          const restitution=THREE.MathUtils.clamp(Math.max(Number(d.restitution)||0,Number(od.restitution)||0),0,.88);
-          const normalImpulse = -(1+restitution) * relative / invTotal;
-          const signedNormalImpulse = sign * normalImpulse;
-          d.velocity[axis] += signedNormalImpulse * invA;
-          if (otherCanMove) {
-            od.velocity ||= new THREE.Vector3();
-            od.velocity[axis] -= signedNormalImpulse * invB;
+        for (const b of candidates) {
+          const j = this.propIndices.get(b);
+          if (j === undefined || j <= i) continue;
+          const bd = b.userData;
+          if (!bd || bd.ghost || bd.held) continue;
+          const aActive = this.activeBodies.has(a);
+          const bActive = this.activeBodies.has(b);
+          if (!aActive && !bActive) continue;
+
+          const aCanMove = !!ad.physicsEnabled && !ad.frozen && !ad.held;
+          const bCanMove = !!bd.physicsEnabled && !bd.frozen && !bd.held;
+          if (!aCanMove && !bCanMove) continue;
+          const aBox = this.boxLookup.get(a);
+          const bBox = this.boxLookup.get(b);
+          if (!aBox || !bBox) continue;
+
+          let manifold = this.obbContact(a, b);
+
+          // Translation CCD fallback for a fast body crossing a thin prop.
+          // Rewind both movers to the first impact fraction, then solve at that
+          // location; unlike an AABB impulse this still respects angular inertia.
+          if (!manifold && iteration === 0 && ad._stepStartBox && bd._stepStartBox) {
+            this._moveA.subVectors(a.position, ad._stepStartPosition);
+            this._moveB.subVectors(b.position, bd._stepStartPosition);
+            this._relativeMove.subVectors(this._moveA, this._moveB);
+            if (this._relativeMove.lengthSq() > 0.0004) {
+              const startA = ad._stepStartBox;
+              const startB = bd._stepStartBox;
+              const startsOverlap = startA.min.x < startB.max.x - 1e-6 && startA.max.x > startB.min.x + 1e-6 &&
+                startA.min.y < startB.max.y - 1e-6 && startA.max.y > startB.min.y + 1e-6 &&
+                startA.min.z < startB.max.z - 1e-6 && startA.max.z > startB.min.z + 1e-6;
+              const hit = startsOverlap ? null : this.sweepAABB(startA, this._relativeMove, startB);
+              if (hit) {
+                const t = THREE.MathUtils.clamp(hit.time + 0.001, 0, 1);
+                if (aCanMove) a.position.copy(ad._stepStartPosition).addScaledVector(this._moveA, t);
+                if (bCanMove) b.position.copy(bd._stepStartPosition).addScaledVector(this._moveB, t);
+                a.updateMatrixWorld(true);
+                b.updateMatrixWorld(true);
+                aBox.setFromObject(a);
+                bBox.setFromObject(b);
+                manifold = this.obbContact(a, b);
+                if (!manifold) {
+                  this._satResult.normal.set(0, 0, 0);
+                  this._satResult.normal[hit.axis] = hit.sign;
+                  aBox.getCenter(this._impactCenterA);
+                  bBox.getCenter(this._impactCenterB);
+                  this._satResult.point.copy(this._impactCenterA).add(this._impactCenterB).multiplyScalar(0.5);
+                  this._satResult.depth = 0;
+                  manifold = this._satResult;
+                }
+              }
+            }
           }
-          const tangentAxes = axis === 'x' ? ['y','z'] : axis === 'y' ? ['x','z'] : ['x','y'];
-          const frictionA = Number.isFinite(Number(d.friction)) ? THREE.MathUtils.clamp(Number(d.friction), 0, 1) : .68;
-          const frictionB = Number.isFinite(Number(od.friction)) ? THREE.MathUtils.clamp(Number(od.friction), 0, 1) : .68;
-          const friction = THREE.MathUtils.clamp(Math.sqrt(frictionA * frictionB), 0, .92);
-          const maxFrictionImpulse = normalImpulse * friction;
-          for (const tangent of tangentAxes) {
-            const otherTangent = od.velocity instanceof THREE.Vector3 ? od.velocity[tangent] : 0;
-            const tangentRelative = d.velocity[tangent] - otherTangent;
-            const tangentImpulse = THREE.MathUtils.clamp(-tangentRelative / invTotal, -maxFrictionImpulse, maxFrictionImpulse);
-            d.velocity[tangent] += tangentImpulse * invA;
-            if (otherCanMove) od.velocity[tangent] -= tangentImpulse * invB;
+          if (!manifold) continue;
+
+          if (aCanMove && ad.sleeping) { ad.sleeping = false; ad._stableTimer = 0; }
+          if (bCanMove && bd.sleeping) { bd.sleeping = false; bd._stableTimer = 0; }
+          if (aCanMove) {
+            ad.velocity ||= new THREE.Vector3();
+            ad.angularVelocity ||= new THREE.Vector3();
           }
-          // Off-centre contact applies a small torque at the overlap point. The
-          // reduced factor avoids the artificial spinning caused by AABB contacts.
-          if(isSwept){
-            this._contactPoint.copy(centerA);
-            this._contactPoint[axis]=sign<0?otherBox.min[axis]:otherBox.max[axis];
-            const otherAxes=axis==='x'?['y','z']:axis==='y'?['x','z']:['x','y'];
-            for(const name of otherAxes)this._contactPoint[name]=THREE.MathUtils.clamp(this._contactPoint[name],otherBox.min[name],otherBox.max[name]);
-          }else{
-            const overlapMinX=Math.max(box.min.x,otherBox.min.x),overlapMaxX=Math.min(box.max.x,otherBox.max.x);
-            const overlapMinY=Math.max(box.min.y,otherBox.min.y),overlapMaxY=Math.min(box.max.y,otherBox.max.y);
-            const overlapMinZ=Math.max(box.min.z,otherBox.min.z),overlapMaxZ=Math.min(box.max.z,otherBox.max.z);
-            this._contactPoint.set((overlapMinX+overlapMaxX)*.5,
-              axis==='y'?(sign>0?overlapMinY:overlapMaxY):(overlapMinY+overlapMaxY)*.5,
-              (overlapMinZ+overlapMaxZ)*.5);
+          if (bCanMove) {
+            bd.velocity ||= new THREE.Vector3();
+            bd.angularVelocity ||= new THREE.Vector3();
           }
-          this._impulse.set(0,0,0);this._impulse[axis]=signedNormalImpulse;
-          if(d.centerOfMassLocal){this._comWorld.copy(d.centerOfMassLocal).applyMatrix4(obj.matrixWorld);}else this._comWorld.copy(obj.position);
-          this._lever.subVectors(this._contactPoint,this._comWorld);
-          this._worldTorque.crossVectors(this._lever,this._impulse);
-          this.applyTorque(obj,this._worldTorque,.20);
-          if(otherCanMove){
-            if(od.centerOfMassLocal)this._otherComWorld.copy(od.centerOfMassLocal).applyMatrix4(other.matrixWorld);else this._otherComWorld.copy(other.position);
-            this._otherLever.subVectors(this._contactPoint,this._otherComWorld);
-            this._otherImpulse.copy(this._impulse).negate();
-            this._worldTorque.crossVectors(this._otherLever,this._otherImpulse);
-            this.applyTorque(other,this._worldTorque,.20);
+
+          const massA = aCanMove ? THREE.MathUtils.clamp(Number(ad.mass) || 10, 0.1, 500) : Infinity;
+          const massB = bCanMove ? THREE.MathUtils.clamp(Number(bd.mass) || 10, 0.1, 500) : Infinity;
+          const invA = aCanMove ? 1 / massA : 0;
+          const invB = bCanMove ? 1 / massB : 0;
+          const invTotal = invA + invB;
+          if (invTotal <= 0) continue;
+
+          this._normal.copy(manifold.normal);
+          if (manifold.depth > 0) {
+            const correction = Math.min(0.22, Math.max(0, manifold.depth - 0.006) * 0.24);
+            if (correction > 0) {
+              if (aCanMove) a.position.addScaledVector(this._normal, correction * (invA / invTotal));
+              if (bCanMove) b.position.addScaledVector(this._normal, -correction * (invB / invTotal));
+              a.updateMatrixWorld(true);
+              b.updateMatrixWorld(true);
+              aBox.setFromObject(a);
+              bBox.setFromObject(b);
+            }
           }
+          this._contactPoint.copy(manifold.point);
+
+          if (this._normal.y > 0.55 && aCanMove) this.groundedBodies.add(a);
+          if (this._normal.y < -0.55 && bCanMove) this.groundedBodies.add(b);
+
+          // Contact-point velocities include ω×r. Inverse inertia is transformed
+          // from body space to world space for a physically meaningful impulse.
+          if (aCanMove) this.getPointVelocity(a, this._contactPoint, this._pointVelocityA, this._rA);
+          else { this._pointVelocityA.set(0, 0, 0); this._rA.set(0, 0, 0); }
+          if (bCanMove) this.getPointVelocity(b, this._contactPoint, this._pointVelocityB, this._rB);
+          else { this._pointVelocityB.set(0, 0, 0); this._rB.set(0, 0, 0); }
+          this._relativeVelocity.subVectors(this._pointVelocityA, this._pointVelocityB);
+          const normalSpeed = this._relativeVelocity.dot(this._normal);
+
+          if (normalSpeed < -0.025) {
+            const restA = aCanMove ? THREE.MathUtils.clamp(Number(ad.restitution) || 0, 0, 0.18) : 0;
+            const restB = bCanMove ? THREE.MathUtils.clamp(Number(bd.restitution) || 0, 0, 0.18) : 0;
+            const restitution = Math.sqrt(restA * restB);
+            const angularMass = (aCanMove ? this.getAngularInverseMass(a, this._rA, this._normal) : 0) +
+              (bCanMove ? this.getAngularInverseMass(b, this._rB, this._normal) : 0);
+            const effectiveMass = invTotal + angularMass;
+            const jn = -(1 + restitution) * normalSpeed / Math.max(1e-6, effectiveMass);
+            this._pointImpulse.copy(this._normal).multiplyScalar(jn);
+            if (aCanMove) this.applyPointImpulse(a, this._pointImpulse, this._rA, massA);
+            if (bCanMove) {
+              this._pointImpulse.negate();
+              this.applyPointImpulse(b, this._pointImpulse, this._rB, massB);
+            }
+
+            // Coulomb friction is limited by the normal impulse, preventing
+            // the excessive sideways impulses that used to launch stacked props.
+            if (aCanMove) this.getPointVelocity(a, this._contactPoint, this._pointVelocityA, this._rA);
+            else this._pointVelocityA.set(0, 0, 0);
+            if (bCanMove) this.getPointVelocity(b, this._contactPoint, this._pointVelocityB, this._rB);
+            else this._pointVelocityB.set(0, 0, 0);
+            this._relativeVelocity.subVectors(this._pointVelocityA, this._pointVelocityB);
+            this._tangent.copy(this._relativeVelocity).addScaledVector(this._normal, -this._relativeVelocity.dot(this._normal));
+            const tangentSpeed = this._tangent.length();
+            if (tangentSpeed > 0.015 && jn > 0) {
+              this._tangent.multiplyScalar(1 / tangentSpeed);
+              const tangentAngularMass = (aCanMove ? this.getAngularInverseMass(a, this._rA, this._tangent) : 0) +
+                (bCanMove ? this.getAngularInverseMass(b, this._rB, this._tangent) : 0);
+              const tangentMass = invTotal + tangentAngularMass;
+              const frictionA = Number.isFinite(Number(ad.friction)) ? THREE.MathUtils.clamp(Number(ad.friction), 0, 1) : 0.68;
+              const frictionB = Number.isFinite(Number(bd.friction)) ? THREE.MathUtils.clamp(Number(bd.friction), 0, 1) : 0.68;
+              const friction = THREE.MathUtils.clamp(Math.sqrt(frictionA * frictionB), 0, 0.88);
+              const jt = THREE.MathUtils.clamp(-tangentSpeed / Math.max(1e-6, tangentMass), -jn * friction, jn * friction);
+              this._pointImpulse.copy(this._tangent).multiplyScalar(jt);
+              if (aCanMove) this.applyPointImpulse(a, this._pointImpulse, this._rA, massA);
+              if (bCanMove) {
+                this._pointImpulse.negate();
+                this.applyPointImpulse(b, this._pointImpulse, this._rB, massB);
+              }
+            }
+          }
+          a.updateMatrixWorld(true);
+          b.updateMatrixWorld(true);
+          aBox.setFromObject(a);
+          bBox.setFromObject(b);
         }
-        if (axis === 'y' && sign > 0 && d.velocity.y <= .02) grounded = true;
-        if (otherCanMove && od.velocity instanceof THREE.Vector3) od.velocity.clampLength(0, this.maxLinearSpeed);
-        contactCount++;
-        obj.updateMatrixWorld(true);
-        box.setFromObject(obj);
       }
+    }
 
-      // Restore stable resting contact; no bounce and no synthetic yaw torque.
-      d.velocity.multiplyScalar(Math.exp(-(grounded ? 2.2 : 0.18) * step));
-      if (grounded) { d.velocity.x *= Math.exp(-5.8 * step); d.velocity.z *= Math.exp(-5.8 * step); }
-      this._upWorld.set(0,1,0).applyQuaternion(obj.quaternion);
-      const lean=Math.hypot(this._upWorld.x,this._upWorld.z);
-      const unstableUpright=!!d.unstableStanding&&this._upWorld.y>.14&&lean<.94;
-      const tiltDamping=grounded?(unstableUpright?.48:7.2):1.25;
+    // Phase 3 — damping, settle detection and sleeping are applied only after
+    // all contacts have been resolved, so no body sleeps midway through a stack.
+    for (const obj of dynamic) {
+      const d = obj.userData;
+      if (!d?.physicsEnabled || d.frozen || d.held || d.ghost) continue;
+      d.velocity ||= new THREE.Vector3();
+      d.angularVelocity ||= new THREE.Vector3();
+      const grounded = this.groundedBodies.has(obj);
+      d.velocity.multiplyScalar(Math.exp(-(grounded ? 0.45 : 0.035) * step));
+      if (grounded) {
+        d.velocity.x *= Math.exp(-1.25 * step);
+        d.velocity.z *= Math.exp(-1.25 * step);
+      }
+      this._upWorld.set(0, 1, 0).applyQuaternion(obj.quaternion);
+      const tiltDamping = grounded ? 2.1 : 0.12;
       d.angularVelocity.x *= Math.exp(-tiltDamping * step);
-      d.angularVelocity.y *= Math.exp(-(grounded ? 18.0 : 3.2) * step);
       d.angularVelocity.z *= Math.exp(-tiltDamping * step);
-      if (grounded && unstableUpright && this.gravity>.05) {
-        // Keep tall panels from sleeping while balanced on an edge. Gravity
-        // continuously increases their existing lean until the centre of mass
-        // passes the support edge; lying panels then settle normally.
-        const tipAccel=Math.min(2.4,this.gravity*.24);
-        d.angularVelocity.x+=this._upWorld.z*tipAccel*step;
-        d.angularVelocity.z-=this._upWorld.x*tipAccel*step;
-        d._stableTimer=0;
-        d.sleeping=false;
-      }
+      d.angularVelocity.y *= Math.exp(-(grounded ? 2.8 : 0.22) * step);
+
+
       d.velocity.clampLength(0, this.maxLinearSpeed);
       d.angularVelocity.clampLength(0, this.maxAngularSpeed);
-      if (Math.abs(d.velocity.x) < 0.02) d.velocity.x = 0;
-      if (Math.abs(d.velocity.y) < 0.025) d.velocity.y = 0;
-      if (Math.abs(d.velocity.z) < 0.02) d.velocity.z = 0;
-      if (Math.abs(d.angularVelocity.x) < 0.012) d.angularVelocity.x = 0;
-      if (Math.abs(d.angularVelocity.y) < 0.012) d.angularVelocity.y = 0;
-      if (Math.abs(d.angularVelocity.z) < 0.012) d.angularVelocity.z = 0;
+      if (Math.abs(d.velocity.x) < 0.012) d.velocity.x = 0;
+      if (Math.abs(d.velocity.y) < 0.015) d.velocity.y = 0;
+      if (Math.abs(d.velocity.z) < 0.012) d.velocity.z = 0;
+      if (Math.abs(d.angularVelocity.x) < 0.008) d.angularVelocity.x = 0;
+      if (Math.abs(d.angularVelocity.y) < 0.008) d.angularVelocity.y = 0;
+      if (Math.abs(d.angularVelocity.z) < 0.008) d.angularVelocity.z = 0;
 
       const verticalSafe = Number.isFinite(obj.position.x + obj.position.y + obj.position.z) && obj.position.y >= -24;
       if (!verticalSafe) {
@@ -401,13 +660,15 @@ export class PhysicsSystem {
         d.angularVelocity.set(0, 0, 0);
         d.sleeping = true;
       }
-      const nearlyStill = d.velocity.lengthSq() < 0.0025 && d.angularVelocity.lengthSq() < 0.0009;
-      if (grounded && nearlyStill && !unstableUpright) {
+      const nearlyStill = d.velocity.lengthSq() < 0.0016 && d.angularVelocity.lengthSq() < 0.0004;
+      if (grounded && nearlyStill) {
         d._stableTimer = (d._stableTimer || 0) + step;
-        if (d._stableTimer > 0.45) {
+        if (d._stableTimer > 0.65) {
           d.velocity.set(0, 0, 0);
           d.angularVelocity.set(0, 0, 0);
           d.sleeping = true;
+        } else {
+          d.sleeping = false;
         }
       } else {
         d._stableTimer = 0;

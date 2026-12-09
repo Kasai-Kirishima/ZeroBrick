@@ -93,7 +93,7 @@ export class UIManager {
   isAimActive(){return !this.byId('aim-overlay')?.classList.contains('hidden');}
   showHitMarker(){const cross=this.byId('crosshair');if(!cross)return;cross.classList.add('hit');clearTimeout(this.hitMarkerTimer);this.hitMarkerTimer=setTimeout(()=>cross.classList.remove('hit'),130);}
 
-  setFps(fps){this.byId('fps-readout').textContent=`FPS: ${fps}`;this.byId('fps-readout').classList.toggle('hidden',!this.settings.showFPS);}
+  setFps(fps,frameTimeMs=0){const value=this.byId('fps-readout');if(!value)return;const rate=Number.isFinite(Number(fps))?Number(fps):0;const frame=Number.isFinite(Number(frameTimeMs))?Number(frameTimeMs):0;value.textContent=`FPS: ${rate.toFixed(1)} · ${frame.toFixed(2)} ms`;value.title='Фактическая частота отрисовки и среднее время кадра за окно измерения. requestAnimationFrame следует частоте обновления дисплея; для более 60 FPS нужен экран и режим браузера с частотой выше 60 Гц.';value.classList.toggle('hidden',!this.settings.showFPS);}
   setStats({objects=0,map='FlatGrass',nexbots=0}){this.byId('stats-readout').innerHTML=`Объекты: ${objects}<br>Персонажи: ${nexbots}`;this.byId('stats-readout').classList.toggle('hidden',!this.settings.showStats);}
 
   bindBase(){

@@ -1889,3 +1889,64 @@ input[type=range]{touch-action:pan-x;cursor:pointer}
   }
   #spawn-panel .spawn-content{padding-bottom:max(10px,env(safe-area-inset-bottom,0px))!important;}
 }
+
+
+/* v0.3.47: keep the health HUD clear of the item/tool selector and improve readout legibility. */
+.health-widget{
+  left:auto!important;
+  right:calc(env(safe-area-inset-right,0px) + 12px)!important;
+  top:calc(env(safe-area-inset-top,0px) + 52px)!important;
+  width:148px!important;
+  z-index:47!important;
+}
+.weapon-inventory{
+  left:calc(env(safe-area-inset-left,0px) + 12px)!important;
+  right:auto!important;
+  top:calc(env(safe-area-inset-top,0px) + 48px)!important;
+  z-index:48!important;
+}
+.weapon-inventory-list{
+  left:calc(100% + 8px)!important;
+  right:auto!important;
+  top:0!important;
+  max-width:min(112px,calc(100vw - 190px))!important;
+}
+#fps-readout{font-variant-numeric:tabular-nums;min-width:124px;white-space:nowrap;}
+@media(max-width:760px),(pointer:coarse){
+  .health-widget{right:calc(env(safe-area-inset-right,0px) + 8px)!important;top:calc(env(safe-area-inset-top,0px) + 42px)!important;width:112px!important;padding:4px 6px!important;}
+  .weapon-inventory{left:calc(env(safe-area-inset-left,0px) + 8px)!important;right:auto!important;top:calc(env(safe-area-inset-top,0px) + 44px)!important;}
+  .weapon-inventory-list{left:calc(100% + 6px)!important;right:auto!important;grid-template-columns:repeat(2,46px)!important;grid-auto-rows:54px!important;gap:4px!important;max-width:104px!important;}
+  .weapon-slot{width:46px!important;min-width:46px!important;height:54px!important;min-height:54px!important;}
+  .weapon-slot .slot-icon{width:34px!important;height:34px!important;}
+  #fps-readout{min-width:0;font-size:9px!important;}
+}
+@media(max-width:360px){
+  .health-widget{width:100px!important;}
+  #fps-readout{font-size:8px!important;padding:3px 5px!important;}
+}
+
+/* v0.3.48: keep item selection, health and diagnostics in separate HUD lanes. */
+.health-widget{
+  left:auto!important;right:calc(env(safe-area-inset-right,0px) + 12px)!important;
+  top:calc(env(safe-area-inset-top,0px) + 50px)!important;width:148px!important;z-index:72!important;
+}
+.weapon-inventory{
+  left:calc(env(safe-area-inset-left,0px) + 12px)!important;right:auto!important;
+  top:calc(env(safe-area-inset-top,0px) + 48px)!important;z-index:54!important;
+}
+.weapon-inventory-list{z-index:55!important;left:calc(100% + 8px)!important;right:auto!important;}
+#fps-readout.diag-readout{
+  left:auto!important;right:calc(env(safe-area-inset-right,0px) + 12px)!important;
+  top:calc(env(safe-area-inset-top,0px) + 100px)!important;z-index:68!important;
+}
+#stats-readout.diag-readout.stats{
+  left:auto!important;right:calc(env(safe-area-inset-right,0px) + 12px)!important;
+  top:calc(env(safe-area-inset-top,0px) + 132px)!important;z-index:67!important;
+}
+@media(max-width:760px),(pointer:coarse){
+  .health-widget{right:calc(env(safe-area-inset-right,0px) + 8px)!important;top:calc(env(safe-area-inset-top,0px) + 42px)!important;width:112px!important;z-index:72!important;}
+  .weapon-inventory{left:calc(env(safe-area-inset-left,0px) + 8px)!important;top:calc(env(safe-area-inset-top,0px) + 44px)!important;z-index:54!important;}
+  .weapon-inventory-list{z-index:55!important;left:calc(100% + 6px)!important;right:auto!important;}
+  #fps-readout.diag-readout{right:calc(env(safe-area-inset-right,0px) + 8px)!important;top:calc(env(safe-area-inset-top,0px) + 82px)!important;font-size:9px!important;padding:4px 6px!important;}
+  #stats-readout.diag-readout.stats{right:calc(env(safe-area-inset-right,0px) + 8px)!important;top:calc(env(safe-area-inset-top,0px) + 110px)!important;}
+}
