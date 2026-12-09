@@ -5,7 +5,7 @@ const BLUEPRINT_ACTIONS=new Set(['move','delete','duplicate','group','ungroup'])
 
 export class ToolSystem {
   constructor(world,camera,player,ui){
-    this.world=world;this.camera=camera;this.player=player;this.ui=ui;this.raycaster=new THREE.Raycaster();this.center=new THREE.Vector2(0,0);
+    this.world=world;this.camera=camera;this.player=player;this.ui=ui;this.raycaster=new THREE.Raycaster();this.center=new THREE.Vector2(0,0);this.pointerNdc=new THREE.Vector2(0,0);
     this.mode='blueprint';this.activeBlueprintAction='move';this.groupSelection=new Set();this.selectionHelpers=new Map();
     this.held=null;this.heldMembers=[];this.heldPhysicsState=null;this.holdDistance=3.2;this.heldRotationOffset=new THREE.Vector3();this.heldVerticalOffset=0;
     this.heldBaseQuaternion=new THREE.Quaternion();this.heldBaseInverseQuaternion=new THREE.Quaternion();this.heldOffsetQuaternion=new THREE.Quaternion();this.heldTargetQuaternion=new THREE.Quaternion();this.heldDeltaQuaternion=new THREE.Quaternion();this.heldRotationEuler=new THREE.Euler(0,0,0,'XYZ');
@@ -20,7 +20,8 @@ export class ToolSystem {
     if(action!=='group'&&this.groupSelection.size)this.clearGroupSelection();
     this.activeBlueprintAction=action;this.ui?.setBlueprintAction?.(action,this.groupSelection.size);
     const labels={move:'Перемещение / заморозка',delete:'Удаление',duplicate:'Дублирование',group:'Группировка',ungroup:'Отделение из группы'};
-    this.ui?.setToolName(labels[action]||'Чертёж');this.ui?.toast(`Инструмент: ${labels[action]}`);return true;
+    this.ui?.setToolName(labels[action]||'Чертёж');
+    this.ui?.toast(action==='group'?'Группировка: нажми по объектам, затем нажми ✓ справа':`Инструмент: ${labels[action]}`);return true;
   }
   toggleNoclip(){this.noclipMode=!this.noclipMode;this.ui?.setNoclipState(this.noclipMode);this.ui?.toast(this.noclipMode?'Чертёж: без коллизии':'Чертёж: коллизия включена');return this.noclipMode;}
   async beginPlacement(key,config={}){
@@ -69,9 +70,16 @@ export class ToolSystem {
     for(const [node,material] of this.placementMaterials){node.material=material;node.renderOrder=0;}
     this.placementMaterials.length=0;this.world.removeProp(object);this.placementGhost=null;this.placementKey=null;this.placementConfig=null;this.ui?.setHeldState(false);return true;
   }
-  getTarget(maxDistance=24){
+  getTarget(maxDistance=24,pointerEvent=null,viewportElement=null){
     this.camera.updateMatrixWorld(true);for(const prop of this.world.props)prop.updateMatrixWorld(true);
-    this.raycaster.near=0;this.raycaster.far=maxDistance;this.raycaster.setFromCamera(this.center,this.camera);
+    this.pointerNdc.copy(this.center);
+    if(pointerEvent&&Number.isFinite(pointerEvent.clientX)&&Number.isFinite(pointerEvent.clientY)&&!globalThis.document?.pointerLockElement){
+      const rect=viewportElement?.getBoundingClientRect?.();
+      if(rect&&rect.width>0&&rect.height>0){
+        this.pointerNdc.set(((pointerEvent.clientX-rect.left)/rect.width)*2-1,-((pointerEvent.clientY-rect.top)/rect.height)*2+1);
+      }
+    }
+    this.raycaster.near=0;this.raycaster.far=maxDistance;this.raycaster.setFromCamera(this.pointerNdc,this.camera);
     const candidates=this.world.props.filter(p=>p.visible!==false&&p.userData?.kind==='prop'&&!p.userData?.ghost);
     const hits=this.raycaster.intersectObjects(candidates,true);
     for(const hit of hits){if(hit.distance>maxDistance)continue;let node=hit.object;while(node&&node!==this.world.scene&&!node.userData?.kind)node=node.parent;if(node?.userData?.kind==='prop'&&!node.userData.ghost)return {root:node,hit};}
@@ -80,13 +88,14 @@ export class ToolSystem {
     return best;
   }
   getGroupMembers(root){const groupId=root?.userData?.groupId;if(!root)return [];if(!groupId)return [root];const rest=this.world.props.filter(p=>p!==root&&p.userData?.groupId===groupId);return [root,...rest];}
-  handlePointerAction(){
+  handlePointerAction(pointerEvent=null,viewportElement=null){
     if(this.placementGhost)return this.confirmPlacement();
-    const target=this.getTarget();
+    const target=this.getTarget(24,pointerEvent,viewportElement);
     if(this.activeBlueprintAction==='group'){
       if(!target){this.ui?.toast('Наведись на объект, чтобы добавить его в группу');return false;}
       const id=target.root.userData.id;if(this.groupSelection.has(id)){this.groupSelection.delete(id);this.removeSelectionHelper(target.root);}else{this.groupSelection.add(id);this.addSelectionHelper(target.root);}
-      this.ui?.setBlueprintAction?.(this.activeBlueprintAction,this.groupSelection.size);this.ui?.toast(`Выбрано объектов: ${this.groupSelection.size}`);return true;
+      this.ui?.setBlueprintAction?.(this.activeBlueprintAction,this.groupSelection.size);
+      this.ui?.toast(this.groupSelection.size>=2?`Выбрано объектов: ${this.groupSelection.size}. Нажми ✓ справа, чтобы собрать группу`:`Выбрано объектов: ${this.groupSelection.size}. Выбери ещё хотя бы один объект`);return true;
     }
     if(this.activeBlueprintAction==='ungroup'){
       if(!target){this.ui?.toast('Наведись на объект из группы');return false;}
@@ -115,7 +124,7 @@ export class ToolSystem {
     if(selected.length<2){this.ui?.toast('Выбери минимум два объекта');return false;}
     const groupId=globalThis.crypto?.randomUUID?.()||`group_${Date.now()}_${Math.random()}`;
     selected.forEach(p=>{p.userData.groupId=groupId;this.removeSelectionHelper(p);});this.groupSelection.clear();
-    this.ui?.setBlueprintAction?.(this.activeBlueprintAction,0);this.ui?.toast(`Создана группа из ${selected.length} объектов`);return groupId;
+    this.ui?.setBlueprintAction?.(this.activeBlueprintAction,0);this.ui?.toast(`Группа создана: ${selected.length} объектов. Теперь их можно перемещать вместе.`);return groupId;
   }
   clearGroupSelection(){for(const id of this.groupSelection){const obj=this.world.props.find(p=>p.userData.id===id);if(obj)this.removeSelectionHelper(obj);}this.groupSelection.clear();this.ui?.setBlueprintAction?.(this.activeBlueprintAction,0);}
   addSelectionHelper(root){if(this.selectionHelpers.has(root))return;const helper=new THREE.BoxHelper(root,0xb7df77);helper.material.depthTest=false;helper.renderOrder=20;this.world.scene.add(helper);this.selectionHelpers.set(root,helper);}

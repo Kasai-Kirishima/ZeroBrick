@@ -1701,3 +1701,149 @@ input[type=range]{touch-action:pan-x;cursor:pointer}
 /* Keep the blueprint mode opener visibly distinct; its text node is hidden with other tool glyphs. */
 #tool-dock #blueprint-modes-toggle{--tool-glyph-color:#d4f0ad;background:linear-gradient(145deg,#496b35,#243b1d)!important;border:1px solid #9acb68!important;}
 #tool-dock #blueprint-modes-toggle::before{content:"☷"!important;color:#e5ffc6!important;font-size:23px!important;}
+
+/* ZeroBrick v0.3.45 — floating controls, compact prop cards, separated tool docks. */
+#spawn-panel .prop-browser-layout{min-width:0!important;grid-template-columns:minmax(58px,76px) minmax(0,1fr)!important;gap:7px!important;}
+#spawn-panel .spawn-category-rail{min-width:0!important;max-width:76px!important;overflow-x:hidden!important;}
+#spawn-panel .prop-grid{
+  display:grid!important;grid-template-columns:repeat(auto-fill,minmax(62px,72px))!important;
+  grid-auto-rows:82px!important;justify-content:start!important;align-content:start!important;
+  gap:6px!important;min-width:0!important;min-height:0!important;overflow:auto!important;
+  padding:2px 5px 8px 2px!important;box-sizing:border-box!important;
+}
+#spawn-panel .prop-card{
+  box-sizing:border-box!important;width:100%!important;min-width:0!important;max-width:72px!important;
+  height:82px!important;min-height:0!important;aspect-ratio:auto!important;padding:4px!important;
+  display:grid!important;grid-template-rows:minmax(0,1fr) 18px!important;gap:2px!important;
+  justify-items:center!important;align-items:center!important;overflow:hidden!important;
+}
+#spawn-panel .prop-thumb-frame{
+  box-sizing:border-box!important;width:100%!important;height:58px!important;min-width:0!important;min-height:0!important;
+  display:grid!important;place-items:center!important;overflow:hidden!important;background:transparent!important;
+}
+#spawn-panel .prop-model-thumb,#spawn-panel .prop-thumb-frame img{
+  display:block!important;width:100%!important;height:100%!important;max-width:100%!important;max-height:100%!important;
+  padding:0!important;margin:0!important;object-fit:contain!important;object-position:center!important;
+  transform:none!important;filter:drop-shadow(0 2px 3px rgba(0,0,0,.28))!important;
+}
+#spawn-panel .prop-card b{
+  display:block!important;width:100%!important;max-width:100%!important;min-width:0!important;height:16px!important;
+  overflow:hidden!important;text-overflow:ellipsis!important;white-space:nowrap!important;font-size:8px!important;line-height:16px!important;
+}
+
+/* Tool buttons float individually: no shared panel, plate, backdrop or footer. */
+#tool-dock.tool-dock:not(.hidden){
+  position:fixed!important;left:auto!important;right:calc(env(safe-area-inset-right,0px) + 12px)!important;
+  top:calc(env(safe-area-inset-top,0px) + 88px)!important;bottom:auto!important;transform:none!important;
+  display:grid!important;grid-template-columns:repeat(3,40px)!important;grid-auto-rows:40px!important;
+  justify-items:center!important;align-content:start!important;gap:8px!important;
+  width:max-content!important;max-width:136px!important;max-height:calc(100dvh - 230px)!important;
+  overflow-y:auto!important;overflow-x:hidden!important;padding:0!important;margin:0!important;
+  background:transparent!important;border:0!important;border-radius:0!important;box-shadow:none!important;
+  backdrop-filter:none!important;-webkit-backdrop-filter:none!important;z-index:42!important;pointer-events:auto!important;
+}
+#tool-dock .tool-icon-btn{
+  box-sizing:border-box!important;width:40px!important;height:40px!important;min-width:40px!important;min-height:40px!important;
+  padding:0!important;border-radius:50%!important;display:grid!important;place-items:center!important;
+  box-shadow:0 2px 7px rgba(0,0,0,.28)!important;
+}
+#tool-dock .tool-icon-btn.hidden{display:none!important;}
+#tool-dock #tool-group-commit:disabled,#tool-dock #tool-group-clear:disabled{opacity:.42!important;filter:grayscale(.6)!important;}
+
+/* Gravity controls sit above the lower movement controls and do not share a panel. */
+#gravity-hud.gravity-hud:not(.hidden){
+  position:fixed!important;left:auto!important;right:calc(env(safe-area-inset-right,0px) + 12px)!important;
+  top:auto!important;bottom:calc(env(safe-area-inset-bottom,0px) + 104px)!important;
+  transform:none!important;display:block!important;width:max-content!important;height:auto!important;
+  z-index:43!important;pointer-events:auto!important;
+}
+.gravity-hud-actions{
+  display:flex!important;flex-direction:column!important;align-items:center!important;justify-content:flex-end!important;
+  gap:8px!important;width:auto!important;min-width:0!important;height:auto!important;padding:0!important;margin:0!important;
+  background:transparent!important;border:0!important;border-radius:0!important;box-shadow:none!important;
+  backdrop-filter:none!important;-webkit-backdrop-filter:none!important;
+}
+.gravity-control{
+  box-sizing:border-box!important;display:grid!important;place-items:center!important;flex:0 0 auto!important;
+  width:42px!important;height:42px!important;min-width:42px!important;min-height:42px!important;
+  padding:0!important;border-radius:50%!important;
+  box-shadow:0 2px 7px rgba(0,0,0,.3)!important;
+}
+.gravity-control.gravity-mode-open{width:42px!important;height:42px!important;min-height:42px!important;font-size:0!important;}
+.gravity-control.gravity-mode-open::before{content:"✧"!important;font-size:22px!important;line-height:1!important;}
+.gravity-mode-menu{
+  position:fixed!important;left:auto!important;right:calc(env(safe-area-inset-right,0px) + 64px)!important;
+  top:auto!important;bottom:calc(env(safe-area-inset-bottom,0px) + 104px)!important;
+  transform:none!important;z-index:46!important;max-height:65dvh!important;overflow:auto!important;
+}
+
+/* Keep inventory selection separate and make the four slots visibly distinct. */
+.weapon-inventory{right:calc(env(safe-area-inset-right,0px) + 12px)!important;left:auto!important;top:46px!important;transform:none!important;z-index:48!important;}
+.weapon-inventory-list{
+  right:calc(100% + 9px)!important;left:auto!important;top:0!important;bottom:auto!important;transform:none!important;
+  display:grid!important;grid-template-columns:repeat(2,54px)!important;grid-auto-rows:60px!important;
+  gap:7px!important;width:max-content!important;max-height:min(72dvh,300px)!important;padding:0!important;
+  overflow:visible!important;background:transparent!important;border:0!important;border-radius:0!important;
+  box-shadow:none!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;
+}
+.weapon-slot{
+  box-sizing:border-box!important;width:54px!important;min-width:54px!important;height:60px!important;min-height:60px!important;
+  display:grid!important;grid-template-rows:42px 14px!important;justify-items:center!important;align-content:center!important;
+  gap:2px!important;padding:0!important;border:0!important;background:transparent!important;border-radius:0!important;
+}
+.weapon-slot .slot-icon{
+  box-sizing:border-box!important;width:40px!important;height:40px!important;display:grid!important;place-items:center!important;
+  border-radius:50%!important;border:1px solid rgba(183,223,119,.48)!important;
+  background:rgba(12,23,16,.94)!important;color:#eff7e8!important;font-size:20px!important;
+}
+.weapon-slot small{display:block!important;max-width:54px!important;font-size:8px!important;line-height:12px!important;color:#e6efe0!important;white-space:nowrap!important;}
+.weapon-slot.selected .slot-icon{background:#536f39!important;border-color:#d6efb7!important;box-shadow:0 0 0 2px rgba(183,223,119,.18)!important;}
+
+/* Movement controls reserve their own bottom-right footprint. */
+.mobile-actions{z-index:28!important;pointer-events:auto!important;}
+.mobile-actions .touch-btn{box-sizing:border-box!important;box-shadow:0 2px 7px rgba(0,0,0,.28)!important;}
+
+@media(max-width:760px),(pointer:coarse){
+  #spawn-panel .prop-browser-layout{grid-template-columns:minmax(54px,66px) minmax(0,1fr)!important;gap:5px!important;}
+  #spawn-panel .spawn-category-rail{max-width:66px!important;}
+  #spawn-panel .prop-grid{grid-template-columns:repeat(auto-fill,minmax(60px,68px))!important;grid-auto-rows:78px!important;gap:5px!important;}
+  #spawn-panel .prop-card{max-width:68px!important;height:78px!important;grid-template-rows:minmax(0,1fr) 16px!important;padding:3px!important;}
+  #spawn-panel .prop-thumb-frame{height:55px!important;}
+  #spawn-panel .prop-card b{height:15px!important;line-height:15px!important;font-size:7px!important;}
+  #tool-dock.tool-dock:not(.hidden){
+    right:calc(env(safe-area-inset-right,0px) + 8px)!important;top:calc(env(safe-area-inset-top,0px) + 84px)!important;
+    grid-template-columns:repeat(2,36px)!important;grid-auto-rows:36px!important;gap:7px!important;
+    max-width:79px!important;max-height:calc(100dvh - 210px)!important;
+  }
+  #tool-dock .tool-icon-btn{width:36px!important;height:36px!important;min-width:36px!important;min-height:36px!important;}
+  #tool-dock .tool-icon-btn::before{font-size:17px!important;}
+  #gravity-hud.gravity-hud:not(.hidden){right:calc(env(safe-area-inset-right,0px) + 8px)!important;bottom:calc(env(safe-area-inset-bottom,0px) + 96px)!important;}
+  .gravity-hud-actions{gap:6px!important;}
+  .gravity-control{width:36px!important;height:36px!important;min-width:36px!important;min-height:36px!important;font-size:18px!important;}
+  .gravity-control.gravity-mode-open{width:36px!important;height:36px!important;min-height:36px!important;}
+  .gravity-mode-menu{right:calc(env(safe-area-inset-right,0px) + 53px)!important;bottom:calc(env(safe-area-inset-bottom,0px) + 96px)!important;width:min(210px,calc(100vw - 70px))!important;}
+  .weapon-inventory{top:42px!important;right:8px!important;}
+  .weapon-inventory-list{grid-template-columns:repeat(2,48px)!important;grid-auto-rows:56px!important;gap:5px!important;}
+  .weapon-slot{width:48px!important;min-width:48px!important;height:56px!important;min-height:56px!important;grid-template-rows:38px 14px!important;}
+  .weapon-slot .slot-icon{width:36px!important;height:36px!important;font-size:18px!important;}
+  .weapon-slot small{font-size:7px!important;max-width:48px!important;}
+  .mobile-actions{right:calc(env(safe-area-inset-right,0px) + 10px)!important;bottom:calc(env(safe-area-inset-bottom,0px) + 8px)!important;}
+}
+@media(max-width:370px){
+  #tool-dock.tool-dock:not(.hidden){grid-template-columns:repeat(2,32px)!important;grid-auto-rows:32px!important;gap:6px!important;max-width:70px!important;}
+  #tool-dock .tool-icon-btn{width:32px!important;height:32px!important;min-width:32px!important;min-height:32px!important;}
+  .gravity-control{width:32px!important;height:32px!important;min-width:32px!important;min-height:32px!important;}
+}
+
+/* Final spacing tune: keep the spawn sheet clear of the floating right rail. */
+#spawn-panel.overlay-panel{width:min(560px,calc(100vw - 166px))!important;}
+#gravity-hud.gravity-hud:not(.hidden){bottom:calc(env(safe-area-inset-bottom,0px) + 132px)!important;}
+.gravity-mode-menu{bottom:calc(env(safe-area-inset-bottom,0px) + 132px)!important;}
+@media(max-width:760px),(pointer:coarse){
+  #spawn-panel.overlay-panel{width:calc(100vw - 88px)!important;}
+  #gravity-hud.gravity-hud:not(.hidden){bottom:calc(env(safe-area-inset-bottom,0px) + 124px)!important;}
+  .gravity-mode-menu{bottom:calc(env(safe-area-inset-bottom,0px) + 124px)!important;}
+}
+@media(max-width:370px){#spawn-panel.overlay-panel{width:calc(100vw - 82px)!important;}}
+#weapon-inventory-list.hidden{display:none!important;}
+#weapon-inventory-list:not(.hidden){display:grid!important;}

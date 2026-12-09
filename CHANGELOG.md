@@ -1,3 +1,13 @@
+## v0.3.45 — разнесённые HUD-кнопки и исправление группировки
+
+- Уменьшены карточки пропов и 3D-превью: фиксированные размеры ячеек, ограничение изображений и строк названий, без выхода элементов за пределы карточек.
+- Панель чертежа стала прозрачной: кнопки управления отображаются отдельными круглыми элементами без общей подложки. Располагается в верхней правой зоне.
+- Гравипушка получила отдельную нижнюю правую зону над мобильными кнопками движения; убрана общая подложка контейнера. Сами режимы и их логика не менялись.
+- Инвентарь предметов получил отдельные слоты в двухколоночной раскладке, чтобы «Чертёж» и «Гравипушка» не занимали одинаковое визуальное место.
+- Исправлен выбор объектов для группировки: при выключенном Pointer Lock луч строится по реальной точке клика/тапа, а не всегда по центру экрана. На сенсорных устройствах разрешён выбор объектов касанием в режиме группировки.
+- Кнопка подтверждения группы доступна справа и активируется после выбора минимум двух объектов; подсказки показывают количество выбранных объектов и следующий шаг.
+- Service Worker cache обновлён до `zerobrick-static-v51`.
+
 ## v0.3.44 — хват гравипушки, проводка и панель инструментов
 
 - Исправлено направление модели гравипушки в руках: дуло направлено от камеры; положение пушки и рук скорректировано.
@@ -256,3 +266,13 @@
 - Двигатель и ротатор получили разные текстуры; изменены размеры строительных моделей и вес футбольного мяча; добавлена модель стены 2.
 - Повышена чёткость на сенсорных экранах за счёт увеличенного DPR и более высокого минимума адаптивного разрешения.
 - Кеш Service Worker обновлён до `zerobrick-static-v50`.
+
+
+## v0.3.45 — floating controls and group selection
+
+- Prop cards and 3D thumbnails use fixed compact dimensions, constrained images, and non-overflowing labels.
+- Blueprint tool buttons are individual floating controls without a shared panel; the tool dock stays in the upper-right area.
+- Gravity-pistol controls are individual round buttons above the lower movement cluster, in a separate screen zone from the blueprint dock.
+- Inventory slots use separate floating buttons in a stable two-column arrangement.
+- Group selection raycasts at the actual tap/click location when pointer lock is not active, including touchscreen taps on the look surface. Touch interaction outside group-selection mode keeps the previous behavior.
+- Group selection provides an explicit count and a commit button enabled only after two or more objects are selected.

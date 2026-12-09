@@ -119,8 +119,10 @@ export class App {
     const gameSurface=document.getElementById('game-screen');
     this.lastMouseButtonAt={0:0,1:0,2:0};
     const handleMouseAction=e=>{
-      if(e.pointerType==='touch'||!this.ui.isGameActive()||!Number.isInteger(e.button))return;
-      const blocked='button,input,select,textarea,a,.overlay-panel,.modal-backdrop,.tool-dock,.dup-controls,.weapon-inventory,.weapon-hud,.gravity-hud,.blueprint-modes-menu,.gravity-mode-menu,.health-widget,.mobile-controls,.mobile-combat,#open-spawn-btn';
+      if(!this.ui.isGameActive()||!Number.isInteger(e.button))return;
+      const touchGroupTap=e.pointerType==='touch'&&this.avatar?.activeItem==='blueprint'&&this.tools?.activeBlueprintAction==='group';
+      if(e.pointerType==='touch'&&!touchGroupTap)return;
+      const blocked='button,input,select,textarea,a,.overlay-panel,.modal-backdrop,.tool-dock,.dup-controls,.weapon-inventory,.weapon-hud,.gravity-hud,.blueprint-modes-menu,.gravity-mode-menu,.health-widget,.joystick,.mobile-actions,.mobile-combat,#open-spawn-btn';
       if(e.target?.closest?.(blocked))return;
       const locked=document.pointerLockElement===this.renderer.domElement;
       const isWorldSurface=e.target===this.renderer.domElement||e.target===gameSurface||gameSurface.contains(e.target);
@@ -136,7 +138,7 @@ export class App {
       }
       if(this.gravityTool.equipped){if(e.button===0){e.preventDefault?.();this.gravityTool.setPrimaryHeld(true);this.gravityTool.primaryAction();}else if(e.button===2){e.preventDefault?.();e.stopPropagation?.();this.gravityTool.secondaryAction();}return;}
       if(e.button===0&&this.weapon.equipped){e.preventDefault?.();this.weapon.setAiming(!this.weapon.aiming);return;}
-      if(e.button===0&&this.avatar?.activeItem==='blueprint'){e.preventDefault?.();this.tools.handlePointerAction();return;}
+      if(e.button===0&&this.avatar?.activeItem==='blueprint'){e.preventDefault?.();e.stopPropagation?.();this.tools.handlePointerAction(e,this.renderer.domElement);return;}
       if(e.button===0&&!this.weapon.equipped&&!this.gravityTool.equipped&&this.avatar?.activeItem==='hands'&&this.logic.interact(this.camera,e,this.renderer.domElement)){e.preventDefault?.();e.stopPropagation?.();return;}
       if(e.button===2&&this.weapon.equipped){e.preventDefault?.();e.stopPropagation?.();this.weapon.triggerHeld=false;this.weapon.shoot();return;}
       if(this.input.matchesMouseBinding('interact',e.button)){e.preventDefault?.();this.useAction();return;}

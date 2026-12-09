@@ -35,8 +35,10 @@ export class UIManager {
     const visibleByMode={move:['grab','freeze','noclip','release','throw','rotate-left','rotate-right','rotate-up','raise','lower'],delete:['delete'],duplicate:['duplicate','release'],group:[],ungroup:[]};
     const allowed=new Set(visibleByMode[action]||[]);
     document.querySelectorAll('#tool-dock [data-tool-action]').forEach(button=>button.classList.toggle('hidden',!allowed.has(button.dataset.toolAction)));
-    this.byId('tool-group-commit')?.classList.toggle('hidden',action!=='group');
-    this.byId('tool-group-clear')?.classList.toggle('hidden',action!=='group');
+    const groupCommit=this.byId('tool-group-commit'),groupClear=this.byId('tool-group-clear');
+    groupCommit?.classList.toggle('hidden',action!=='group');groupClear?.classList.toggle('hidden',action!=='group');
+    if(groupCommit){groupCommit.title=count>=2?`Собрать группу из ${count} объектов`:'Выбери минимум два объекта';groupCommit.setAttribute('aria-label',groupCommit.title);groupCommit.disabled=count<2;}
+    if(groupClear){groupClear.title=`Снять выделение (${count})`;groupClear.setAttribute('aria-label',groupClear.title);groupClear.disabled=count===0;}
   }
   setToolDockVisible(v){this.toolDockEnabled=v;this.setBlueprintAction(this.blueprintAction||'move',this.blueprintSelectionCount||0);this.syncToolDock();}
   syncToolDock(){
@@ -156,8 +158,8 @@ export class UIManager {
     this.byId('tool-raise')?.addEventListener('click',()=>this.callbacks.onMoveHeldVertical?.(.25));
     this.byId('tool-lower')?.addEventListener('click',()=>this.callbacks.onMoveHeldVertical?.(-.25));
     this.byId('tool-wire')?.addEventListener('click',()=>this.callbacks.onWireStart?.());
-    this.byId('tool-group-commit')?.addEventListener('click',()=>this.callbacks.onBlueprintCommit?.('group'));
-    this.byId('tool-group-clear')?.addEventListener('click',()=>this.callbacks.onBlueprintCommit?.('clear'));
+    this.byId('tool-group-commit')?.addEventListener('click',e=>{e.preventDefault();e.stopPropagation();this.callbacks.onBlueprintCommit?.('group');});
+    this.byId('tool-group-clear')?.addEventListener('click',e=>{e.preventDefault();e.stopPropagation();this.callbacks.onBlueprintCommit?.('clear');});
     this.byId('held-throw-btn')?.addEventListener('click',()=>this.callbacks.onToolAction?.('throw'));
     this.setHeldState(false);
     this.byId('dup-cancel').addEventListener('click',()=>this.callbacks.onDuplicate?.('cancel'));
