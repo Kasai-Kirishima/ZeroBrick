@@ -13,11 +13,12 @@ import { UIManager } from '../ui/UIManager.js';
 import { WeaponSystem } from '../systems/WeaponSystem.js';
 import { WorldLogicSystem } from '../systems/WorldLogicSystem.js';
 import { GravityToolSystem } from '../systems/GravityToolSystem.js';
+import { InventorySystem } from '../systems/InventorySystem.js';
 
 export class App {
   constructor() {
     this.root=document.getElementById('scene-root');
-    this.saves=new SaveSystem();this.ui=new UIManager(this.saves);this.settings=this.ui.settings;
+    this.saves=new SaveSystem();this.ui=new UIManager(this.saves);this.settings=this.ui.settings;this.inventory=new InventorySystem(this.saves);this.inventoryEnabled=this.settings.inventoryMode!=='without';this.inventoryRaycaster=new THREE.Raycaster();
     this.isCoarseInput=matchMedia('(pointer: coarse)').matches;
     this.antialiasApplied=!!this.settings.antialias;
     this.renderer=new THREE.WebGLRenderer({antialias:this.antialiasApplied,alpha:false,powerPreference:'high-performance'});
@@ -58,7 +59,7 @@ export class App {
 
   bindCallbacks(){
     this.ui.setCallbacks({
-      onStartMap:(map)=>this.startMap(map),
+      onStartMap:(map,mode)=>this.startMap(map,mode),
       onLoadSave:(id)=>this.loadSave(id),
       onPause:()=>this.pause(),onResume:()=>this.resume(),onSave:()=>this.saveCurrent(),
       onRespawn:()=>this.respawnPlayer(),
@@ -76,6 +77,14 @@ export class App {
       onBlueprintCommit:(action)=>action==='group'?this.tools.commitGroup():this.tools.clearGroupSelection(),
       onEquipWeapon:()=>this.equipWeapon(),
       onEquipGravityPistol:()=>this.equipGravityPistol(),
+      onInventoryAdd:(key,amount)=>this.addInventoryItem(key,amount),
+      onInventorySelectWeapon:(key)=>this.selectInventoryWeapon(key),
+      onInventoryQuickSlot:(index)=>this.useQuickSlot(index),
+      onInventoryAssign:(index,key)=>this.assignInventoryQuickSlot(index,key),
+      onInventoryOpenChange:(open)=>{
+        if(open){if(this.gameReady&&!this.paused){this.player.active=false;this.input.setEnabled(false);}if(document.pointerLockElement)document.exitPointerLock?.();}
+        else if(this.gameReady&&!this.paused&&!this.ui.isSpawnOpen()){this.player.active=true;this.input.setEnabled(true);if(!this.input.isTouchDevice()){try{const lock=this.renderer.domElement.requestPointerLock?.();lock?.catch?.(()=>{});}catch{}}}
+      },
       onGravityMode:(mode)=>this.gravityTool.setMode(mode),
       onGravityDirection:(axis)=>this.gravityTool.setDirectionAxis(axis),
       onGravityRotation:(axis,angle)=>this.gravityTool.setRotation(axis,angle),
@@ -123,7 +132,7 @@ export class App {
       if(!this.ui.isGameActive()||!Number.isInteger(e.button))return;
       const touchGroupTap=e.pointerType==='touch'&&this.avatar?.activeItem==='blueprint'&&this.tools?.activeBlueprintAction==='group';
       if(e.pointerType==='touch'&&!touchGroupTap)return;
-      const blocked='button,input,select,textarea,a,.overlay-panel,.modal-backdrop,.tool-dock,.dup-controls,.weapon-inventory,.weapon-hud,.gravity-hud,.blueprint-modes-menu,.gravity-mode-menu,.health-widget,.joystick,.mobile-actions,.mobile-combat,#open-spawn-btn';
+      const blocked='button,input,select,textarea,a,.overlay-panel,.modal-backdrop,#inventory-panel,.quick-access-bar,.tool-dock,.dup-controls,.weapon-inventory,.weapon-hud,.gravity-hud,.blueprint-modes-menu,.gravity-mode-menu,.health-widget,.joystick,.mobile-actions,.mobile-combat,#open-spawn-btn';
       if(e.target?.closest?.(blocked))return;
       const locked=document.pointerLockElement===this.renderer.domElement;
       const isWorldSurface=e.target===this.renderer.domElement||e.target===gameSurface||gameSurface.contains(e.target);
@@ -169,7 +178,8 @@ export class App {
     }
   }
 
-  async startMap(mapKey='FlatGrass'){
+  async startMap(mapKey='FlatGrass',inventoryMode=this.settings.inventoryMode||'with'){
+    this.inventoryEnabled=inventoryMode!=='without';if(!this.inventoryEnabled)this.ui.resetNoInventoryWeaponAccess?.();this.settings={...this.settings,inventoryMode:this.inventoryEnabled?'with':'without'};this.saves.saveSettings(this.settings);this.inventory.restore(this.saves.getInventory()||this.inventory.serialize());
     if(!['FlatGrass','FlatSand','FlatSnow','Moon'].includes(mapKey))mapKey='FlatGrass';
     this.stopPlayer();this.gravityTool.equip(false);this.nexbots.removeAll();this.logic.clear();this.currentMap=mapKey;this.ui.showGame(mapKey);this.ui.toast('Загрузка карты…');
     try{
@@ -177,7 +187,7 @@ export class App {
       if(!worldStarted)return;
       this.world.setSpawnPoint({x:0,z:12});
       this.weapon.reset();this.player.reset(this.world.getSpawnPoint());this.player.setCameraMode('first');this.player.setCameraDistance(this.settings.cameraDistance||5.2);this.player.setLookSensitivity(this.settings.cameraSensitivity||1.15);
-      this.player.active=true;this.avatar.setVisible(true);this.avatar.setEmptyHands();this.ui.setCameraMode('first');this.ui.selectToolButton('hands-btn');this.ui.setToolName('Пустые руки');
+      this.player.active=true;this.avatar.setVisible(true);this.avatar.setEmptyHands();this.ui.setCameraMode('first');this.ui.selectToolButton('hands-btn');this.ui.setToolName('Пустые руки');this.ui.setInventoryState(this.inventoryEnabled,this.inventory.getState());
       this.input.clear();this.input.setEnabled(true);this.paused=false;this.gameReady=true;
       this.player.updateCamera();this.resize();try{this.renderer.domElement.focus({preventScroll:true});}catch{this.renderer.domElement.focus?.();}
       this.tools.cancelDuplicate();this.tools.held=null;this.ui.setHeldState(false);this.tools.setMode('blueprint');this.ui.selectToolButton('hands-btn');this.ui.setToolName('Пустые руки');this.ui.setToolDockVisible(false);
@@ -188,7 +198,7 @@ export class App {
   }
 
   async loadSave(id){
-    const save=this.saves.get(id);if(!save)return;
+    const save=this.saves.get(id);if(!save)return;this.inventoryEnabled=(save.inventoryMode??this.settings.inventoryMode??'with')!=='without';this.settings={...this.settings,inventoryMode:this.inventoryEnabled?'with':'without'};if(save.inventory)this.inventory.restore(save.inventory);else this.inventory.restore(this.saves.getInventory());
     this.stopPlayer();this.gravityTool.equip(false);this.nexbots.removeAll();this.logic.clear();this.currentMap=save.mapKey;this.ui.showGame(this.currentMap);this.ui.toast('Загрузка сохранения…');
     const worldStarted=await this.world.start(this.currentMap);if(!worldStarted)return;
     await this.world.restoreObjects(save.objects||[]);await this.nexbots.restore((save.objects||[]).filter(o=>o.kind==='nexbot'));this.logic.restore(save.objects||[]);this.weapon.reset();this.tools.held=null;this.ui.setHeldState(false);this.tools.setMode('blueprint');this.ui.setToolDockVisible(false);this.ui.selectToolButton('hands-btn');
@@ -196,7 +206,7 @@ export class App {
     if(save.environment){this.world.setEnvironment(save.environment);this.physics.setGravity(save.environment.gravity??9.81);this.player.gravity=THREE.MathUtils.clamp(Number(save.environment.gravity??9.81),0,30);}
     if(save.player){const savedX=THREE.MathUtils.clamp(Number(save.player.x)||0,-this.world.worldHalf+2,this.world.worldHalf-2),savedZ=THREE.MathUtils.clamp(Number(save.player.z)||0,-this.world.worldHalf+2,this.world.worldHalf-2),rawY=Math.max(-3,Number(save.player.y)||0);const savedSupport=this.world.getGroundHeightAt(savedX,savedZ,this.player.radius,Infinity);const savedY=Math.max(savedSupport,rawY);const isOnSupport=rawY<=savedSupport+.45;this.player.position.set(savedX,isOnSupport?savedSupport:savedY,savedZ);this.player.velocityY=0;this.player.grounded=isOnSupport;this.player.fallPeakY=this.player.position.y;this.player.fallStartY=this.player.position.y;this.player.restoreHealth();this.player.yaw=save.player.yaw??0;this.player.pitch=save.player.pitch??0;this.player.setCameraMode('first');this.player.updateCamera();}else{this.player.reset(this.world.getSpawnPoint());this.player.setCameraMode('first');this.player.setCameraDistance(this.settings.cameraDistance||5.2);}
     this.player.setLookSensitivity(this.settings.cameraSensitivity||1.15);this.ui.setCameraMode('first');
-    this.player.active=true;this.avatar.setVisible(true);this.avatar.setEmptyHands();this.ui.selectToolButton('hands-btn');this.ui.setToolName('Пустые руки');this.ui.setToolDockVisible(false);this.input.clear();this.input.setEnabled(true);this.paused=false;this.gameReady=true;this.player.updateCamera();this.resize();this.ui.setStats({objects:this.world.props.length,map:this.currentMap,nexbots:this.nexbots.items.length});this.ui.toast(`Загружено: ${save.name}`);
+    this.player.active=true;this.avatar.setVisible(true);this.avatar.setEmptyHands();this.ui.setInventoryState(this.inventoryEnabled,this.inventory.getState());this.ui.selectToolButton('hands-btn');this.ui.setToolName('Пустые руки');this.ui.setToolDockVisible(false);this.input.clear();this.input.setEnabled(true);this.paused=false;this.gameReady=true;this.player.updateCamera();this.resize();this.ui.setStats({objects:this.world.props.length,map:this.currentMap,nexbots:this.nexbots.items.length});this.ui.toast(`Загружено: ${save.name}`);
   }
 
   async spawnProp(key,placementOptions={}){
@@ -253,12 +263,14 @@ export class App {
 
   equipWeapon(){
     if(!this.gameReady||this.paused)return;
+    if(this.inventoryEnabled&&!this.inventory.has('vintar')){this.ui.toast('Винтаря нет в инвентаре');return;}if(!this.inventoryEnabled&&!this.ui.hasWeaponAccess('vintar')){this.ui.toast('Сначала возьми Винтарь во вкладке «Оружие»');return;}
     this.tools.cancelPlacement();this.gravityTool.equip(false);this.logic.setBlueprintVisible(false);this.tools.release();this.tools.cancelDuplicate();
     this.weapon.setEquipped(true);this.avatar.setWeaponVisible(true);
     this.ui.setToolDockVisible(false);this.ui.setToolName('Винтарь');this.ui.selectToolButton('vintar-btn');
   }
   equipGravityPistol(){
     if(!this.gameReady||this.paused)return;
+    if(this.inventoryEnabled&&!this.inventory.has('gravipistol')){this.ui.toast('Гравипушки нет в инвентаре');return;}if(!this.inventoryEnabled&&!this.ui.hasWeaponAccess('gravipistol')){this.ui.toast('Сначала возьми гравипушку во вкладке «Оружие»');return;}
     this.tools.cancelPlacement();this.weapon.setEquipped(false);this.weapon.setTrigger(false);this.weapon.setAiming(false);this.tools.release();this.tools.cancelDuplicate();
     this.logic.setBlueprintVisible(false);this.gravityTool.equip(true);this.ui.selectToolButton('gravipistol-btn');this.ui.setToolDockVisible(false);this.ui.setToolName('Гравипушка');
   }
@@ -303,6 +315,7 @@ export class App {
   useAction(){
     if(!this.ui.isGameActive())return;
     if(this.tools.placementGhost){this.tools.confirmPlacement();return;}
+    if(this.avatar?.activeItem==='hands'&&!this.tools.held&&this.tryPickupInventoryItem())return;
     if(this.avatar?.activeItem==='hands'&&this.logic.interact(this.camera))return;
     if(this.avatar?.activeItem==='blueprint'){this.tools.activateAtCrosshair();return;}
     if(this.player.sitting){this.player.stand();return;}
@@ -313,12 +326,79 @@ export class App {
     this.tools.grab(this.avatar.activeItem==='hands'?'hands':'blueprint');
   }
 
+  addInventoryItem(key,amount=1){
+    if(!this.inventoryEnabled){this.ui.toast('Инвентарь отключён в этом режиме');return false;}
+    const added=this.inventory.add(key,amount);
+    if(added){this.ui.setInventoryState(true,this.inventory.getState());const item=this.inventory.getItem(key);this.ui.toast(`${item?.label||key} добавлено · ${item?.count||1}`);}
+    return added;
+  }
+
+  assignInventoryQuickSlot(index,key){
+    const ok=this.inventory.assignQuickSlot(index,key);
+    if(ok)this.ui.setInventoryState(this.inventoryEnabled,this.inventory.getState());
+    else this.ui.toast('В быстрые слоты можно положить только таблетки');
+    return ok;
+  }
+
+  selectInventoryWeapon(key){
+    if(this.inventoryEnabled&&!this.inventory.has(key)){this.ui.toast('Этого оружия нет в инвентаре');return;}
+    if(key==='vintar')this.equipWeapon();
+    else if(key==='gravipistol')this.equipGravityPistol();
+  }
+
+  useQuickSlot(index){
+    if(!this.inventoryEnabled||!this.gameReady||this.paused)return;
+    const key=this.inventory.quickSlots[Number(index)];
+    if(key!=='tabletki'||!this.inventory.has('tabletki'))return;
+    if(this.avatar.medicineAnimationTime>=0||this.avatar.pendingMedicineUse){this.ui.toast('Подожди, пока закончится анимация');return;}
+    if(this.player.health>=this.player.maxHealth){this.ui.toast('Здоровье уже полное');return;}
+    const restored=this.player.heal(25);
+    if(restored<=0)return;
+    const returnTo=this.weapon.equipped?'vintar':this.gravityTool.equipped?'gravipistol':this.avatar.activeItem==='blueprint'?'blueprint':'hands';
+    this.weapon.setEquipped(false);this.weapon.setTrigger(false);this.weapon.setAiming(false);this.gravityTool.equip(false);this.logic.setBlueprintVisible(false);
+    this.avatar.setEmptyHands();
+    this.inventory.remove('tabletki',1);
+    this.avatar.onMedicineAnimationComplete=()=>{
+      if(!this.gameReady||this.paused)return;
+      if(returnTo==='vintar'&&this.inventory.has('vintar'))this.equipWeapon();
+      else if(returnTo==='gravipistol'&&this.inventory.has('gravipistol'))this.equipGravityPistol();
+      else if(returnTo==='blueprint')this.setToolMode();
+      else this.equipHands();
+    };
+    this.avatar.playMedicineAnimation?.();
+    this.ui.setWeaponEquipped(false);this.ui.setGravityEquipped(false);this.ui.setInventoryState(true,this.inventory.getState());
+    this.ui.toast(`+${restored} HP`);
+  }
+
+  tryPickupInventoryItem(){
+    this.camera.updateMatrixWorld(true);
+    this.inventoryRaycaster.setFromCamera(new THREE.Vector2(0,0),this.camera);
+    const candidates=this.world.props.filter(p=>p?.userData?.inventoryItemKey&&!p.userData.held&&!p.userData.ghost);
+    if(!candidates.length)return false;
+    const hits=this.inventoryRaycaster.intersectObjects(candidates,true);
+    const hit=hits.find(h=>h.distance<=3.8);
+    if(!hit)return false;
+    let root=hit.object;while(root&&!this.world.props.includes(root))root=root.parent;
+    if(!root)return false;
+    const key=root.userData.inventoryItemKey;
+    if(key==='vintar'||key==='gravipistol'){
+      if(this.inventoryEnabled){this.inventory.add(key,1);this.ui.setInventoryState(true,this.inventory.getState());this.world.removeProp(root);this.ui.toast(`${key==='vintar'?'Винтарь':'Гравипушка'} добавлен в инвентарь`);}
+      else{this.world.removeProp(root);this.ui.markNoInventoryWeaponAvailable?.(key);if(key==='vintar')this.equipWeapon();else this.equipGravityPistol();this.ui.toast('Предмет поднят');}
+      return true;
+    }
+    if(!this.inventoryEnabled){this.ui.toast('Для подбора предметов нужен режим с инвентарём');return true;}
+    if(!this.inventory.add(key,1))return false;
+    this.world.removeProp(root);this.ui.setInventoryState(true,this.inventory.getState());
+    this.ui.toast(`${this.inventory.getItem(key)?.label||key} подобрано`);
+    return true;
+  }
+
   saveCurrent(){
     const objects=[...this.world.serialize(),...this.nexbots.serialize(),...this.logic.serialize()];
     const player={x:this.player.position.x,y:this.player.position.y,z:this.player.position.z,yaw:this.player.yaw,pitch:this.player.pitch,cameraMode:this.player.cameraMode};
     let name=`${this.currentMap} — ${new Date().toLocaleString('ru-RU')}`;
     try{const chosen=prompt('Название сохранения:',name);if(chosen===null)return;name=chosen.trim()||name;}catch{}
-    try{const saved=this.saves.createSave({mapKey:this.currentMap,name,objects,environment:this.world.environment,player,spawnPoint:{x:this.world.spawnPosition.x,y:this.world.spawnPosition.y,z:this.world.spawnPosition.z}});this.audio.play('success');this.ui.toast(`Сохранено: ${saved.name}`);}
+    try{const saved=this.saves.createSave({mapKey:this.currentMap,name,objects,environment:this.world.environment,player,spawnPoint:{x:this.world.spawnPosition.x,y:this.world.spawnPosition.y,z:this.world.spawnPosition.z},inventory:this.inventory.serialize(),inventoryMode:this.inventoryEnabled?'with':'without'});this.audio.play('success');this.ui.toast(`Сохранено: ${saved.name}`);}
     catch(e){console.error(e);this.ui.toast('Не удалось сохранить. Возможно, хранилище заполнено.');}
   }
 

@@ -25,7 +25,7 @@
     <section id="main-menu" class="screen active">
       <div class="menu-shade"></div>
       <header class="topbar">
-        <div class="brand-lockup"><div class="brand-mark">Z</div><div><div class="brand-name">ZeroBrick</div><div class="brand-sub" id="app-version">v0.3.49</div></div></div>
+        <div class="brand-lockup"><div class="brand-mark">Z</div><div><div class="brand-name">ZeroBrick</div><div class="brand-sub" id="app-version">v0.3.52</div></div></div>
         <div class="account-card account-editor">
           <label class="menu-avatar-picker" title="Выбрать аватар"><img id="account-avatar" class="avatar" alt="Аватар" src="./icons/avatar.svg"><input id="menu-avatar-upload" type="file" accept="image/*" aria-label="Выбрать аватар"></label>
           <div class="account-meta"><input id="menu-nickname-input" maxlength="22" placeholder="Никнейм" value="Игрок" aria-label="Никнейм"><small>ID <span id="account-id">00000000</span></small></div>
@@ -44,7 +44,7 @@
         <button id="exit-btn" class="menu-btn exit-btn"><span class="btn-symbol">⤴</span><span><b>Выход</b></span></button>
       </nav>
       <button id="menu-fullscreen-btn" class="menu-fullscreen-fab" type="button" title="Переключить полноэкранный режим" aria-pressed="false"><span class="btn-symbol">⛶</span><b>На весь экран</b></button>
-      <footer class="menu-footer"><span>ZEROBRICK</span><span id="footer-version">v0.3.49</span></footer>
+      <footer class="menu-footer"><span>ZEROBRICK</span><span id="footer-version">v0.3.52</span></footer>
     </section>
 
     <section id="single-menu" class="screen">
@@ -55,6 +55,13 @@
         <button class="map-card" data-map="FlatSand" type="button" aria-pressed="false"><div class="map-preview"><img src="./assets/maps/FlatSand.jpg" alt="FlatSand"></div><div class="map-info"><h3>FlatSand</h3><span class="map-arrow">○</span></div></button>
         <button class="map-card" data-map="FlatSnow" type="button" aria-pressed="false"><div class="map-preview"><img src="./assets/maps/FlatSnow.jpg" alt="FlatSnow"></div><div class="map-info"><h3>FlatSnow</h3><span class="map-arrow">○</span></div></button>
         <button class="map-card" data-map="Moon" type="button" aria-pressed="false"><div class="map-preview"><img src="./assets/maps/Moon.jpg" alt="Moon"></div><div class="map-info"><h3>Moon</h3><span class="map-arrow">○</span></div></button>
+      </div>
+      <div class="inventory-mode-picker" aria-label="Режим инвентаря">
+        <div><strong>Режим игры</strong><small>Выбери, как получать оружие и предметы</small></div>
+        <div class="inventory-mode-options">
+          <button type="button" class="inventory-mode-option selected" data-inventory-mode="with" aria-pressed="true">С инвентарём</button>
+          <button type="button" class="inventory-mode-option" data-inventory-mode="without" aria-pressed="false">Без инвентаря</button>
+        </div>
       </div>
       <div class="single-menu-action">
         <div class="selected-map-label">Выбрана карта <strong id="selected-map-name">FlatGrass</strong></div>
@@ -76,6 +83,20 @@
           <label class="setting-row slider-row"><span><b>Поле зрения (FOV)</b><output id="fov-value">78°</output></span><input id="fov-range" type="range" min="60" max="100" step="1" value="78"></label>
           <label class="setting-row slider-row" id="object-limit-row"><span><b>Максимум объектов</b><output id="object-limit-value">250</output></span><input id="object-limit" type="range" min="50" max="1000" step="50" value="250"></label>
           <label class="setting-row"><span><b>Переключаемое приседание</b><small>Нажать один раз — присесть, повторно — встать</small></span><input id="crouch-toggle" type="checkbox"></label>
+        </article>
+        <article class="settings-panel control-layout-settings"><div class="panel-heading"><span class="panel-icon">⌖</span><div><h3>Расположение кнопок</h3><p>Перемещай целые группы кнопок по экрану. Настройки сохраняются.</p></div></div>
+          <div class="control-position-group"><b>Выбор предмета</b>
+            <label class="setting-row slider-row"><span>По горизонтали <output id="control-inventory-x-value">4%</output></span><input id="control-inventory-x" type="range" min="2" max="98" step="1" value="4"></label>
+            <label class="setting-row slider-row"><span>По вертикали <output id="control-inventory-y-value">16%</output></span><input id="control-inventory-y" type="range" min="4" max="94" step="1" value="16"></label>
+          </div>
+          <div class="control-position-group"><b>Чертёж</b>
+            <label class="setting-row slider-row"><span>По горизонтали <output id="control-blueprint-x-value">96%</output></span><input id="control-blueprint-x" type="range" min="2" max="98" step="1" value="96"></label>
+            <label class="setting-row slider-row"><span>По вертикали <output id="control-blueprint-y-value">38%</output></span><input id="control-blueprint-y" type="range" min="4" max="94" step="1" value="38"></label>
+          </div>
+          <div class="control-position-group"><b>Гравипушка</b>
+            <label class="setting-row slider-row"><span>По горизонтали <output id="control-gravity-x-value">96%</output></span><input id="control-gravity-x" type="range" min="2" max="98" step="1" value="96"></label>
+            <label class="setting-row slider-row"><span>По вертикали <output id="control-gravity-y-value">72%</output></span><input id="control-gravity-y" type="range" min="4" max="94" step="1" value="72"></label>
+          </div>
         </article>
         <article class="settings-panel"><div class="panel-heading"><span class="panel-icon">♫</span><div><h3>Звук</h3></div></div>
           <label class="setting-row"><span><b>Звуковые эффекты</b></span><input id="sound-toggle" type="checkbox" checked></label>
@@ -122,12 +143,24 @@
         <div class="weapon-inventory" id="weapon-inventory">
           <button id="weapon-inventory-toggle" class="weapon-inventory-toggle round-control" title="Выбор предмета" aria-label="Выбор предмета" aria-expanded="false"><span class="inventory-icon">▤</span></button>
           <div id="weapon-inventory-list" class="weapon-inventory-list hidden" aria-label="Предметы">
-            <button id="hands-btn" class="weapon-slot selected" title="Пустые руки" aria-label="Пустые руки"><span class="slot-icon">✋</span><small>Пустые руки</small></button>
+            <button id="hands-btn" class="weapon-slot selected" title="Пустые руки" aria-label="Пустые руки"><span class="slot-icon">◇</span><small>Пустые руки</small></button>
             <button id="blueprint-btn" class="weapon-slot" title="Чертёж" aria-label="Чертёж"><span class="slot-icon">▤</span><small>Чертёж</small></button>
             <button id="vintar-btn" class="weapon-slot" title="Винтарь" aria-label="Винтарь"><span class="slot-icon">⌁</span><small>Винтарь</small></button>
             <button id="gravipistol-btn" class="weapon-slot" title="Гравипушка" aria-label="Гравипушка"><span class="slot-icon">✧</span><small>Гравипушка</small></button>
           </div>
         </div>
+        <button id="inventory-open-btn" class="inventory-open-btn hidden" type="button" title="Открыть инвентарь" aria-label="Открыть инвентарь">▦</button>
+        <div id="quick-access-bar" class="quick-access-bar hidden" aria-label="Быстрый доступ">
+          <button class="quick-access-slot" data-quick-slot="0" type="button" aria-label="Быстрый слот 1"><small>1</small><span>＋</span></button>
+          <button class="quick-access-slot" data-quick-slot="1" type="button" aria-label="Быстрый слот 2"><small>2</small><span>＋</span></button>
+          <button class="quick-access-slot" data-quick-slot="2" type="button" aria-label="Быстрый слот 3"><small>3</small><span>＋</span></button>
+          <button class="quick-access-slot" data-quick-slot="3" type="button" aria-label="Быстрый слот 4"><small>4</small><span>＋</span></button>
+          <button class="quick-access-slot" data-quick-slot="4" type="button" aria-label="Быстрый слот 5"><small>5</small><span>＋</span></button>
+        </div>
+        <section id="inventory-panel" class="inventory-panel hidden" aria-label="Инвентарь">
+          <header><strong>ИНВЕНТАРЬ</strong><button id="inventory-close-btn" type="button" aria-label="Закрыть инвентарь">×</button></header>
+          <div id="inventory-items-list" class="inventory-items-list"></div>
+        </section>
         <button id="held-throw-btn" class="held-throw-btn hidden" title="Бросить предмет: Q или правая кнопка мыши">БРОСИТЬ <kbd>Q / ПКМ</kbd></button>
         <div class="mobile-controls" id="mobile-controls">
           <div class="joystick" id="joystick"><div class="joy-knob" id="joy-knob"></div></div>

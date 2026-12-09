@@ -260,6 +260,16 @@ export class WorldManager {
       // cached once while preventing one variant from changing another variant's UVs.
       if(meta.forcePlanarUV||meta.forceTexture){model.traverse(node=>{if(node.isMesh&&node.geometry)node.geometry=node.geometry.clone();});}
       else if(meta.texture){model.traverse(node=>{if(node.isMesh&&node.geometry&&!node.geometry.attributes.uv)node.geometry=node.geometry.clone();});}
+      if(key==='Tabletki'){
+        const cap=model.getObjectByName('Cylinder.001')||model.getObjectByName('Cylinder_001')||model.getObjectByName('Lid');
+        if(cap?.parent&&!cap.parent.userData?.medicineCapPivot){
+          const parent=cap.parent;const hinge= new THREE.Group();hinge.name='PillCapPivot';
+          const offsetX=Math.max(.015,Math.abs(cap.scale.x)*.78),offsetY=Math.max(.004,Math.abs(cap.scale.y)*.34);
+          hinge.position.copy(cap.position).add(new THREE.Vector3(offsetX,-offsetY,0));
+          parent.add(hinge);hinge.add(cap);cap.position.set(-offsetX,offsetY,0);
+          parent.userData.medicineCapPivot=true;model.userData.medicineCapPivotName='PillCapPivot';
+        }
+      }
       await this.applyUserTexture(model,key,meta);
       const coarse=matchMedia('(pointer: coarse)').matches;
       const maxAnisotropy=Math.min(coarse?8:12,this.renderer.capabilities.getMaxAnisotropy());
@@ -351,20 +361,28 @@ export class WorldManager {
     root.updateMatrixWorld(true);finalBox.setFromObject(root);finalSize=finalBox.getSize(new THREE.Vector3());
     const properties=this.computeMassProperties(root,finalBox);
     const mass=THREE.MathUtils.clamp(Number(options.mass??meta.mass)||Math.max(.1,finalSize.x*finalSize.y*finalSize.z*12),.1,500);
+    const colliderShape=options.colliderShape||meta.colliderShape||'box';
+    const colliderRadius=colliderShape==='sphere'?Math.max(.025,Math.min(properties.colliderHalfExtents.x,properties.colliderHalfExtents.y,properties.colliderHalfExtents.z)):0;
     const inertiaLocal=properties.inertiaLocal.multiplyScalar(mass);
+    if(colliderShape==='sphere')inertiaLocal.setScalar(Math.max(.0001,.4*mass*colliderRadius*colliderRadius));
     const initialAngular=new THREE.Vector3();
     root.userData={
       id:options.id||crypto.randomUUID?.()||`${Date.now()}_${Math.random()}`,kind:'prop',modelKey:key,label:meta.label,
       physicsEnabled,frozen:options.frozen??false,velocity:new THREE.Vector3(),angularVelocity:initialAngular,sleeping:false,
       halfX,halfZ,height:Math.max(.12,finalSize.y),bottomOffset:finalBox.min.y-root.position.y,
-      mass,friction:THREE.MathUtils.clamp(Number(options.friction??meta.friction??.68),0,.92),restitution:THREE.MathUtils.clamp(Number(options.restitution??meta.restitution??0),0,.72),centerOfMassLocal:properties.centerOfMassLocal,inertiaLocal,colliderCenterLocal:properties.colliderCenterLocal,colliderHalfExtents:properties.colliderHalfExtents,massParts:properties.massParts,massDistribution:properties.massDistribution,
+      mass,friction:THREE.MathUtils.clamp(Number(options.friction??meta.friction??.68),0,.92),restitution:THREE.MathUtils.clamp(Number(options.restitution??meta.restitution??0),0,.72),colliderShape,colliderRadius,centerOfMassLocal:properties.centerOfMassLocal,inertiaLocal,colliderCenterLocal:properties.colliderCenterLocal,colliderHalfExtents:properties.colliderHalfExtents,massParts:properties.massParts,massDistribution:properties.massDistribution,
       supportHalfX:properties.supportHalfX,supportHalfZ:properties.supportHalfZ,unstableStanding:false,
       seat:!!meta.seat,seatType:meta.seatType||null,seatTopY:meta.seat?THREE.MathUtils.clamp(finalSize.y*(meta.seatTopRatio||.72),.35,1.25):null,
       groupId:options.groupId||null,spawnConfig:options.spawnConfig||null,spawnSourceId:options.spawnSourceId||null,isSpawner:!!options.spawnConfig,spawnTimer:0,
-      targetScale:target,allowUnderGround,logicDeviceType:options.logicDeviceType||meta.logicDeviceType||null,logicConfig:options.logicConfig||null,signText:String(options.signText||'').slice(0,160),logicTargetId:options.logicTargetId||null
+      targetScale:target,allowUnderGround,logicDeviceType:options.logicDeviceType||meta.logicDeviceType||null,logicConfig:options.logicConfig||null,signText:String(options.signText||'').slice(0,160),logicTargetId:options.logicTargetId||null,inventoryItemKey:options.inventoryItemKey||meta.inventoryItemKey||null
     };
-    const supportY=allowUnderGround?safePosition.y:(options.supportFromProps===false?Math.max(0,safePosition.y):Math.max(0,safePosition.y,this.getSupportHeightForBox(root.position.x,root.position.z,halfX,halfZ,root,safePosition.y+.55)));
-    root.position.y=supportY-(root.userData.bottomOffset||0)+(physicsEnabled&&!allowUnderGround ? .06 : 0);
+    // Preserve the saved bottom/contact height, not the root pivot height.
+    // Tilted models can have a negative bottomOffset; treating root.y itself as
+    // the support height a second time made some props respawn above the floor.
+    const bottomOffset=Number(root.userData.bottomOffset)||0;
+    const requestedBottomY=Math.max(0,safePosition.y+bottomOffset);
+    const supportY=allowUnderGround?safePosition.y:(options.supportFromProps===false?requestedBottomY:Math.max(requestedBottomY,this.getSupportHeightForBox(root.position.x,root.position.z,halfX,halfZ,root,requestedBottomY+.55)));
+    root.position.y=supportY-bottomOffset;
     root.updateMatrixWorld(true);
     this.scene.add(root);this.props.push(root);return root;
   }
@@ -374,8 +392,11 @@ export class WorldManager {
     clone.updateMatrixWorld(true);const box=new THREE.Box3().setFromObject(clone);const size=box.getSize(new THREE.Vector3());
     const properties=this.computeMassProperties(clone,box);
     const cloneMass=THREE.MathUtils.clamp(Number(options.mass)||10,.1,500);
+    const cloneShape=options.colliderShape||'box';
+    const cloneRadius=cloneShape==='sphere'?(Number(options.colliderRadius)||Math.min(properties.colliderHalfExtents.x,properties.colliderHalfExtents.y,properties.colliderHalfExtents.z)):0;
     const cloneInertia=options.inertiaLocal??properties.inertiaLocal.multiplyScalar(cloneMass);
-    clone.userData={...options,id,kind:'prop',modelKey:key,label:options.label||key,velocity:new THREE.Vector3(),angularVelocity:new THREE.Vector3(),sleeping:false,
+    if(cloneShape==='sphere'&&!options.inertiaLocal)cloneInertia.setScalar(Math.max(.0001,.4*cloneMass*cloneRadius*cloneRadius));
+    clone.userData={...options,id,kind:'prop',modelKey:key,label:options.label||key,colliderShape:cloneShape,colliderRadius:cloneRadius,velocity:new THREE.Vector3(),angularVelocity:new THREE.Vector3(),sleeping:false,
       physicsEnabled:!!options.physicsEnabled,frozen:!!options.frozen,
       halfX:options.halfX??Math.max(.08,size.x*.5),halfZ:options.halfZ??Math.max(.08,size.z*.5),height:options.height??Math.max(.12,size.y),
       centerOfMassLocal:options.centerOfMassLocal??properties.centerOfMassLocal,inertiaLocal:cloneInertia,colliderCenterLocal:options.colliderCenterLocal??properties.colliderCenterLocal,colliderHalfExtents:options.colliderHalfExtents??properties.colliderHalfExtents,mass:cloneMass,friction:THREE.MathUtils.clamp(Number(options.friction??.68),0,.92),restitution:THREE.MathUtils.clamp(Number(options.restitution??0),0,.72),massParts:options.massParts??properties.massParts,massDistribution:options.massDistribution??properties.massDistribution,
@@ -405,6 +426,16 @@ export class WorldManager {
     for(const obj of this.props){
       const d=obj.userData;if(!d||d.kind!=='prop'||d.held||d.ghost)continue;
       const box=this.getPropBounds(obj,this._queryBox);
+      if(d.colliderShape==='sphere'){
+        const centerLocal=d.colliderCenterLocal?.clone?.()||new THREE.Vector3();
+        const center=obj.localToWorld(centerLocal);
+        const colliderRadius=Math.max(.025,Number(d.colliderRadius)||Math.min(box.getSize(new THREE.Vector3()).x,box.getSize(new THREE.Vector3()).y,box.getSize(new THREE.Vector3()).z)*.5);
+        if(playerMin<center.y+colliderRadius-.02&&playerMax>center.y-colliderRadius+.02){
+          const dx=pos.x-center.x,dz=pos.z-center.z;
+          if(dx*dx+dz*dz<(radius+colliderRadius*.96)**2)return obj;
+        }
+        continue;
+      }
       if(playerMin>=box.max.y-.025||playerMax<=box.min.y+.015)continue;
       const closestX=THREE.MathUtils.clamp(pos.x,box.min.x,box.max.x);
       const closestZ=THREE.MathUtils.clamp(pos.z,box.min.z,box.max.z);
@@ -419,7 +450,7 @@ export class WorldManager {
   getGroundHeightAt(x,z,radius=.34,maxTop=Infinity) {
     let support=0;
     for(const obj of this.props){
-      const d=obj.userData;if(!d||d.kind!=='prop'||d.held||d.ghost)continue;
+      const d=obj.userData;if(!d||d.kind!=='prop'||d.held||d.ghost||d.colliderShape==='sphere')continue;
       const box=this.getPropBounds(obj,this._queryBox);
       const closestX=THREE.MathUtils.clamp(x,box.min.x,box.max.x);
       const closestZ=THREE.MathUtils.clamp(z,box.min.z,box.max.z);
@@ -433,7 +464,7 @@ export class WorldManager {
   getGroundSupportAt(x,z,radius=.34,maxTop=Infinity) {
     let best=null,bestY=0;
     for(const obj of this.props){
-      const d=obj.userData;if(!d||d.kind!=='prop'||d.held||d.ghost)continue;
+      const d=obj.userData;if(!d||d.kind!=='prop'||d.held||d.ghost||d.colliderShape==='sphere')continue;
       const box=this.getPropBounds(obj,this._queryBox);
       const cx=THREE.MathUtils.clamp(x,box.min.x,box.max.x),cz=THREE.MathUtils.clamp(z,box.min.z,box.max.z);
       const dx=x-cx,dz=z-cz;
@@ -461,7 +492,7 @@ export class WorldManager {
     let support=0;
     for(const obj of this.props){
       if(obj===exclude)continue;
-      const d=obj.userData;if(!d||d.kind!=='prop'||d.held||d.ghost)continue;
+      const d=obj.userData;if(!d||d.kind!=='prop'||d.held||d.ghost||d.colliderShape==='sphere')continue;
       const box=this.getPropBounds(obj,this._queryBox);
       const overlapX=Math.max(0,Math.min(x+halfX,box.max.x)-Math.max(x-halfX,box.min.x));
       const overlapZ=Math.max(0,Math.min(z+halfZ,box.max.z)-Math.max(z-halfZ,box.min.z));
@@ -588,10 +619,10 @@ export class WorldManager {
   }
 
   async restoreObjects(items=[]) {
-    for(const item of items){if(item.kind==='nexbot'||item.kind==='trigger'||item.kind==='logic-wire')continue;try{await this.addProp(item.modelKey,{x:item.x,y:item.y,z:item.z},{id:item.id,rx:item.rx,ry:item.ry,rz:item.rz,scale:item.scale,physicsEnabled:item.physicsEnabled,frozen:item.frozen,groupId:item.groupId,spawnConfig:item.spawnConfig,spawnSourceId:item.spawnSourceId,allowUnderGround:item.allowUnderGround,mass:item.mass,friction:item.friction,restitution:item.restitution,logicDeviceType:item.logicDeviceType,logicConfig:item.logicConfig,signText:item.signText,logicTargetId:item.logicTargetId,supportFromProps:false});}catch(e){console.warn('Skipped saved prop',item.modelKey,e);}}
+    for(const item of items){if(item.kind==='nexbot'||item.kind==='trigger'||item.kind==='logic-wire')continue;try{await this.addProp(item.modelKey,{x:item.x,y:item.y,z:item.z},{id:item.id,rx:item.rx,ry:item.ry,rz:item.rz,scale:item.scale,physicsEnabled:item.physicsEnabled,frozen:item.frozen,groupId:item.groupId,spawnConfig:item.spawnConfig,spawnSourceId:item.spawnSourceId,allowUnderGround:item.allowUnderGround,mass:item.mass,friction:item.friction,restitution:item.restitution,logicDeviceType:item.logicDeviceType,logicConfig:item.logicConfig,signText:item.signText,logicTargetId:item.logicTargetId,inventoryItemKey:item.inventoryItemKey,supportFromProps:false});}catch(e){console.warn('Skipped saved prop',item.modelKey,e);}}
   }
 
   serialize() {
-    return this.props.filter(obj=>!obj.userData?.ghost&&!obj.userData?.placementPreview).map(obj=>({kind:'prop',id:obj.userData.id,modelKey:obj.userData.modelKey,x:obj.position.x,y:obj.position.y,z:obj.position.z,rx:obj.rotation.x,ry:obj.rotation.y,rz:obj.rotation.z,physicsEnabled:obj.userData.physicsEnabled,frozen:obj.userData.frozen,scale:obj.userData.targetScale||1,groupId:obj.userData.groupId||null,spawnConfig:obj.userData.spawnConfig||null,spawnSourceId:obj.userData.spawnSourceId||null,allowUnderGround:!!obj.userData.allowUnderGround,mass:obj.userData.mass,friction:obj.userData.friction,restitution:obj.userData.restitution,logicDeviceType:obj.userData.logicDeviceType||null,logicConfig:obj.userData.logicConfig||null,signText:obj.userData.signText||'',logicTargetId:obj.userData.logicTargetId||null}));
+    return this.props.filter(obj=>!obj.userData?.ghost&&!obj.userData?.placementPreview).map(obj=>({kind:'prop',id:obj.userData.id,modelKey:obj.userData.modelKey,x:obj.position.x,y:obj.position.y,z:obj.position.z,rx:obj.rotation.x,ry:obj.rotation.y,rz:obj.rotation.z,physicsEnabled:obj.userData.physicsEnabled,frozen:obj.userData.frozen,scale:obj.userData.targetScale||1,groupId:obj.userData.groupId||null,spawnConfig:obj.userData.spawnConfig||null,spawnSourceId:obj.userData.spawnSourceId||null,allowUnderGround:!!obj.userData.allowUnderGround,mass:obj.userData.mass,friction:obj.userData.friction,restitution:obj.userData.restitution,logicDeviceType:obj.userData.logicDeviceType||null,logicConfig:obj.userData.logicConfig||null,signText:obj.userData.signText||'',logicTargetId:obj.userData.logicTargetId||null,inventoryItemKey:obj.userData.inventoryItemKey||null}));
   }
 }

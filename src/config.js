@@ -1,6 +1,6 @@
 export const APP = {
   name: 'ZeroBrick',
-  version: '0.3.49',
+  version: '0.3.52',
   maps: {
     FlatGrass: { label: 'FlatGrass', texture: 'trava.jpg', preview: 'FlatGrass.jpg', fallback: 0x567d43, sky: 0x78a9d6 },
     FlatSand:  { label: 'FlatSand',  texture: 'send.jpg',  preview: 'FlatSand.jpg',  fallback: 0xb69a68, sky: 0xb7b3a0 },
@@ -10,10 +10,11 @@ export const APP = {
   assetRoot: './assets/',
   worldSize: 250,
   defaultSettings: {
-    quality: 'medium', shadows: false, antialias: false, adaptiveResolution: true, crouchToggle: false,
+    quality: 'medium', shadows: false, antialias: false, adaptiveResolution: true, crouchToggle: false, inventoryMode: 'with',
     limitObjects: true, objectLimit: 300,
     sound: true, volume: 65, showFPS: true, showStats: false, showCrosshair: true, fpsLimit:0,
     physicsOnSpawn: true, maxNexbots: 25, cameraDistance: 5.2, cameraSensitivity: 1.15, fov: 78,
+    controlLayout: { inventory:{x:4,y:16}, blueprint:{x:96,y:38}, gravity:{x:96,y:72} },
     keyBindings: { moveForward:'KeyW', moveBackward:'KeyS', moveLeft:'KeyA', moveRight:'KeyD', jump:'Space', sprint:'ShiftLeft', crouch:'ControlLeft', interact:'KeyE', sit:'KeyF', spawn:'KeyI', pause:'Escape', blueprint:'Digit1', weapon:'Digit2', reload:'KeyR', hands:'Digit3', drop:'KeyQ' }
   }
 };
@@ -61,8 +62,17 @@ export const PROP_LIBRARY = [
   { key:'Stena2', label:'Стена 2', category:'Стройка', icon:'▨', format:'fbx', path:'models/stena2.fbx', texture:'Beton.jpg', forceTexture:true, boxProjectUV:true, scale:2.0, mass:52 },
   { key:'Beam', label:'Балка', category:'Стройка', icon:'━', modelFile:'balka.glb', texture:'derevo.jpg', scale:1.35, mass:8 },
   { key:'TableNew', label:'Стол', category:'Мебель', icon:'▤', modelFile:'stol.glb', texture:'derevo.jpg', scale:1.75, mass:22 },
-  { key:'FootballMachine', label:'Футбольный мяч', category:'Разное', icon:'⚽', modelFile:'futbolmah.glb', texture:'fytbolmah.jpg', textureRepeat:2.65, forceTexture:true, scale:.52, mass:.18, friction:.38, restitution:.62 },
-  { key:'gravipistol', label:'Гравипушка · взять в руки', category:'Оружие', icon:'✧', modelFile:'gravipistol.glb', special:'equipment', scale:.82, mass:4 }
+  { key:'FootballMachine', label:'Футбольный мяч', category:'Разное', icon:'⚽', modelFile:'futbolmah.glb', texture:'fytbolmah_tile.jpg', textureRepeat:1, forceTexture:true, scale:.52, mass:.43, friction:.32, restitution:.28, colliderShape:'sphere' },
+  { key:'Matras', label:'Матрас', category:'Мебель', icon:'▱', modelFile:'matras.glb', texture:'matras.jpg', textureRepeat:3.2, forceTexture:true, boxProjectUV:true, scale:2.7, mass:12, friction:.86 },
+  { key:'Tabletki', label:'Таблетки', category:'Медицина', icon:'✚', modelFile:'tabletki.glb', texture:'tabletki_label.jpg', textureRepeat:1, forceTexture:true, boxProjectUV:true, scale:.62, mass:.18, friction:.55, inventoryItemKey:'tabletki' },
+  { key:'Kolbasa', label:'Колбаса', category:'Еда', icon:'▰', modelFile:'kolbasa.glb', texture:'kolbasa.webp', textureRepeat:1, forceTexture:true, boxProjectUV:true, scale:.9, mass:.22, friction:.45, inventoryItemKey:'kolbasa' },
+  { key:'Betonblokbarikada', label:'Бетонная баррикада', category:'Стройка', icon:'▰', modelFile:'Betonblokbarikada.glb', scale:2.2, mass:95 },
+  { key:'derevzabor', label:'Деревянный забор', category:'Улица', icon:'╫', modelFile:'derevzabor.glb', texture:'derevo.jpg', forceTexture:true, boxProjectUV:true, scale:2.5, mass:28 },
+  { key:'jddoroga', label:'Железная дорога', category:'Стройка', icon:'═', modelFile:'jddoroga.glb', texture:'metal4.jpg', forceTexture:true, boxProjectUV:true, scale:2.4, mass:60 },
+  { key:'lesnica', label:'Лестница', category:'Стройка', icon:'▥', modelFile:'lesnica.glb', texture:'derevo.jpg', forceTexture:true, boxProjectUV:true, scale:2.2, mass:18 },
+  { key:'pramoygolnik', label:'Прямоугольный блок', category:'Стройка', icon:'▰', modelFile:'pramoygolnik.glb', texture:'Beton.jpg', forceTexture:true, boxProjectUV:true, scale:1.2, mass:16 },
+  { key:'VintarPickup', label:'Винтарь · предмет', category:'Оружие', icon:'⌁', modelFile:'vintar.glb', scale:1.0, mass:3, inventoryItemKey:'vintar', hiddenFromProps:true },
+  { key:'gravipistol', label:'Гравипушка · предмет', category:'Оружие', icon:'✧', modelFile:'gravipistol.glb', scale:.82, mass:4, inventoryItemKey:'gravipistol', hiddenFromProps:true }
 ];
 
 

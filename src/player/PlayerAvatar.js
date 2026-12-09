@@ -3,7 +3,7 @@ import * as THREE from 'three';
 export class PlayerAvatar {
   constructor(world,player,ui){
     this.world=world;this.player=player;this.ui=ui;
-    this.visible=false;this.blueprintVisible=false;this.weaponVisible=false;this.gravityPistolVisible=false;this.activeItem='hands';
+    this.visible=false;this.blueprintVisible=false;this.weaponVisible=false;this.gravityPistolVisible=false;this.medicineVisible=false;this.medicineAnimationTime=-1;this.activeItem='hands';
     this.root=new THREE.Group();this.root.name='ZeroBrick_Player';
     this.body=new THREE.Group();this.root.add(this.body); // third-person body is intentionally not added to the scene
     this.rightHand=null;this.weaponThird=null;this.blueprintThird=null;this.muzzle=null;
@@ -42,6 +42,8 @@ export class PlayerAvatar {
     this.fpBlueprint=new THREE.Group();this.fpBlueprint.name='BlueprintMount';
     this.fpBlueprint.position.set(0,-.34,-.82);
     this.fpRig.add(this.fpBlueprint);
+    this.fpMedicineMount=new THREE.Group();this.fpMedicineMount.name='MedicineMount';this.fpMedicineMount.position.set(.13,-.34,-.66);this.fpMedicineMount.scale.setScalar(.92);this.fpMedicineMount.visible=false;this.fpRig.add(this.fpMedicineMount);
+    this.medicineItem=null;this.medicineCapPivot=null;this.medicineCapBaseQuaternion=new THREE.Quaternion();this.pendingMedicineUse=false;this.onMedicineAnimationComplete=null;
   }
   placeArm(group,elbow,wrist){
     const parts=group?.userData?.parts;if(!parts)return;
@@ -96,19 +98,27 @@ export class PlayerAvatar {
       first.position.set(0,0,0);first.rotation.set(.05,0,0);
       this.fpBlueprint.add(first);
     }catch(error){console.warn('Blueprint model unavailable; using simple in-game blueprint.',error);this.addFallbackBlueprint(this.fpBlueprint);}
-    this.syncHeldVisibility();this.heldItemsLoading=false;
+    try{
+      const medicineModel=await this.world.getModel('Tabletki');
+      const medicine=this.fitItem(medicineModel,.34);medicine.rotation.set(0,0,0);medicine.position.set(0,0,0);this.fpMedicineMount.add(medicine);this.medicineItem=medicine;
+      this.medicineCapPivot=medicine.getObjectByName('PillCapPivot');
+      if(this.medicineCapPivot)this.medicineCapBaseQuaternion.copy(this.medicineCapPivot.quaternion);
+    }catch(error){console.warn('Medicine model unavailable:',error);}
+    this.syncHeldVisibility();this.heldItemsLoading=false;if(this.pendingMedicineUse){this.pendingMedicineUse=false;this.playMedicineAnimation();}
   }
   syncHeldVisibility(){
     const weapon=this.weaponVisible;
     const gravity=this.gravityPistolVisible&&!weapon;
     const blueprint=this.blueprintVisible&&!weapon&&!gravity;
+    const medicine=this.medicineVisible&&!weapon&&!gravity&&!blueprint;
     this.fpWeaponMount.visible=this.visible&&weapon;
     this.fpGravityMount.visible=this.visible&&gravity;
     this.fpBlueprint.visible=this.visible&&blueprint;
+    this.fpMedicineMount.visible=this.visible&&medicine;
     if(this.fpLeftArm&&this.fpRightArm){
       // Hide the viewmodel completely while empty-handed. Arms appear only when
       // holding the weapon or blueprint and remain depth-tested against the world.
-      const showArms=this.visible&&(weapon||blueprint||gravity);
+      const showArms=this.visible&&(weapon||blueprint||gravity||medicine);
       this.fpLeftArm.visible=showArms;this.fpRightArm.visible=showArms;
       if(weapon){
         // Left hand supports the forward handguard; right hand stays at the rear grip.
@@ -118,6 +128,9 @@ export class PlayerAvatar {
       }else if(gravity){
         this.placeArm(this.fpLeftArm,[-.30,-.91,-.43],[.11,-.42,-.91]);
         this.placeArm(this.fpRightArm,[.55,-.91,-.43],[.39,-.37,-.65]);
+      }else if(medicine){
+        this.placeArm(this.fpLeftArm,[-.44,-.92,-.40],[-.10,-.43,-.69]);
+        this.placeArm(this.fpRightArm,[.46,-.92,-.40],[.18,-.39,-.63]);
       }else if(blueprint){
         // Palms touch the two side edges of the blueprint instead of pulling it apart.
         this.placeArm(this.fpLeftArm,[-.46,-.93,-.44],[-.30,-.42,-.94]);
@@ -145,11 +158,29 @@ export class PlayerAvatar {
     }
   }
 
+  playMedicineAnimation(){
+    if(!this.medicineItem){this.pendingMedicineUse=true;return false;}
+    this.weaponVisible=false;this.blueprintVisible=false;this.gravityPistolVisible=false;
+    this.medicineVisible=true;this.medicineAnimationTime=0;
+    this.fpMedicineMount.position.set(.13,-.34,-.66);this.fpMedicineMount.rotation.set(0,0,0);
+    if(this.medicineCapPivot)this.medicineCapPivot.quaternion.copy(this.medicineCapBaseQuaternion);
+    this.syncHeldVisibility();return true;
+  }
+  updateMedicineAnimation(dt){
+    if(this.medicineAnimationTime<0)return;
+    this.medicineAnimationTime+=Math.min(.05,Math.max(0,dt));
+    const t=this.medicineAnimationTime,open=THREE.MathUtils.smoothstep(t,.28,.62),tilt=THREE.MathUtils.smoothstep(t,.72,1.02),lower=THREE.MathUtils.smoothstep(t,1.45,1.95);
+    this.fpMedicineMount.position.set(.13-.035*tilt,-.34+.16*tilt-.12*lower,-.66+.07*tilt);
+    this.fpMedicineMount.rotation.set(-.05-1.04*tilt+.55*lower,0,.10*tilt);
+    if(this.medicineCapPivot){this.medicineCapPivot.quaternion.copy(this.medicineCapBaseQuaternion);this.medicineCapPivot.rotateZ(-1.05*open*(1-lower));}
+    if(t>=2.15){this.medicineAnimationTime=-1;this.medicineVisible=false;this.fpMedicineMount.visible=false;this.fpMedicineMount.position.set(.13,-.34,-.66);this.fpMedicineMount.rotation.set(0,0,0);if(this.medicineCapPivot)this.medicineCapPivot.quaternion.copy(this.medicineCapBaseQuaternion);this.syncHeldVisibility();const done=this.onMedicineAnimationComplete;this.onMedicineAnimationComplete=null;done?.();}
+  }
+
   setVisible(value){this.visible=!!value;this.root.visible=false;this.syncViewMode();}
-  setEmptyHands(){this.activeItem='hands';this.weaponVisible=false;this.blueprintVisible=false;this.gravityPistolVisible=false;this.syncHeldVisibility();}
-  setBlueprintVisible(value){this.activeItem=value?'blueprint':'hands';this.blueprintVisible=!!value;this.weaponVisible=false;this.gravityPistolVisible=false;this.syncHeldVisibility();}
-  setWeaponVisible(value){this.activeItem=value?'weapon':'hands';this.weaponVisible=!!value;this.blueprintVisible=false;this.gravityPistolVisible=false;this.syncHeldVisibility();}
-  setGravityPistolVisible(value){this.activeItem=value?'gravipistol':'hands';this.gravityPistolVisible=!!value;this.weaponVisible=false;this.blueprintVisible=false;this.syncHeldVisibility();}
+  setEmptyHands(){this.activeItem='hands';this.weaponVisible=false;this.blueprintVisible=false;this.gravityPistolVisible=false;this.medicineVisible=false;this.medicineAnimationTime=-1;this.syncHeldVisibility();}
+  setBlueprintVisible(value){this.activeItem=value?'blueprint':'hands';this.blueprintVisible=!!value;this.weaponVisible=false;this.gravityPistolVisible=false;this.medicineVisible=false;this.medicineAnimationTime=-1;this.syncHeldVisibility();}
+  setWeaponVisible(value){this.activeItem=value?'weapon':'hands';this.weaponVisible=!!value;this.blueprintVisible=false;this.gravityPistolVisible=false;this.medicineVisible=false;this.medicineAnimationTime=-1;this.syncHeldVisibility();}
+  setGravityPistolVisible(value){this.activeItem=value?'gravipistol':'hands';this.gravityPistolVisible=!!value;this.weaponVisible=false;this.blueprintVisible=false;this.medicineVisible=false;this.medicineAnimationTime=-1;this.syncHeldVisibility();}
   syncViewMode(){
     this.body.visible=false;
     this.fpRig.visible=this.visible;
@@ -174,6 +205,10 @@ export class PlayerAvatar {
   }
 
   update(dt=0,player=this.player){
+    // Medicine use is a gameplay action, not a viewmodel-only effect. Let its
+    // timer and completion callback finish even when the player is seated and
+    // the first-person rig is hidden.
+    this.updateMedicineAnimation(dt);
     // No wall retraction: the overlay pass deliberately draws the hands and
     // held object above the world. Decals and world geometry remain behind them.
     this.fpRig.visible=this.visible&&!player?.sitting;

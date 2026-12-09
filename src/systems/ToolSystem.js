@@ -49,15 +49,35 @@ export class ToolSystem {
     const object=this.placementGhost;if(!object)return;
     const forward=this.camera.getWorldDirection(this._placementDirection).normalize();
     this.placementRaycaster.setFromCamera(this.center,this.camera);this.placementRaycaster.far=Math.max(4,this.placementDistance+4);
-    const candidates=this.world.props.filter(p=>p!==object&&!p.userData?.ghost&&p.visible!==false);
+    const candidates=this.world.props.filter(p=>p!==object&&!p.userData?.ghost&&p.visible!==false&&p.userData?.colliderShape!=='sphere');
     const hits=this.placementRaycaster.intersectObjects(candidates,true);
     let normal=this._placementNormal.set(0,1,0);
     if(hits.length){this._placementPoint.copy(hits[0].point);normal.copy(hits[0].face?.normal||normal);if(hits[0].object.parent)normal.transformDirection(hits[0].object.matrixWorld);}
     else{this._placementPoint.copy(this.camera.position).addScaledVector(forward,this.placementDistance);this._placementPoint.y=this.world.getGroundHeightAt(this._placementPoint.x,this._placementPoint.z,.3,Infinity);}
-    const box=this.world.getPropBounds(object,this._heldBox),size=box.getSize(new THREE.Vector3());
-    const halfAlongNormal=Math.abs(normal.x)*size.x*.5+Math.abs(normal.y)*size.y*.5+Math.abs(normal.z)*size.z*.5;
-    this._placementTarget.copy(this._placementPoint).addScaledVector(normal,Math.max(0,halfAlongNormal-.015));
-    object.position.lerp(this._placementTarget,1-Math.exp(-18*frameDt));
+    this.world.getPropBounds(object,this._heldBox);
+    // Compute the exact support radius of the model's local oriented box.
+    // World AABB extents overestimate support when a model is rotated, leaving
+    // some rotated props visibly hovering above the surface.
+    const shape=object.userData;
+    if(shape?.colliderHalfExtents?.isVector3&&shape?.colliderCenterLocal?.isVector3){
+      const half=shape.colliderHalfExtents,center=this._placementCenter||(this._placementCenter=new THREE.Vector3());
+      center.copy(shape.colliderCenterLocal).multiply(object.scale).applyQuaternion(object.quaternion).add(object.position);
+      const axisX=this._placementAxisX||(this._placementAxisX=new THREE.Vector3());
+      const axisY=this._placementAxisY||(this._placementAxisY=new THREE.Vector3());
+      const axisZ=this._placementAxisZ||(this._placementAxisZ=new THREE.Vector3());
+      axisX.set(object.scale.x,0,0).applyQuaternion(object.quaternion);
+      axisY.set(0,object.scale.y,0).applyQuaternion(object.quaternion);
+      axisZ.set(0,0,object.scale.z).applyQuaternion(object.quaternion);
+      const supportRadius=Math.abs(normal.dot(axisX))*half.x+Math.abs(normal.dot(axisY))*half.y+Math.abs(normal.dot(axisZ))*half.z;
+      const minOffset=center.sub(object.position).dot(normal)-supportRadius;
+      this._placementTarget.copy(this._placementPoint).addScaledVector(normal,-minOffset);
+    }else{
+      const box=this._heldBox,size=box.getSize(new THREE.Vector3()),center=box.getCenter(new THREE.Vector3());
+      const supportRadius=Math.abs(normal.x)*size.x*.5+Math.abs(normal.y)*size.y*.5+Math.abs(normal.z)*size.z*.5;
+      const minOffset=center.sub(object.position).dot(normal)-supportRadius;
+      this._placementTarget.copy(this._placementPoint).addScaledVector(normal,-minOffset);
+    }
+    object.position.lerp(this._placementTarget,1-Math.exp(-24*frameDt));
     object.rotation.copy(this.placementRotation);object.updateMatrixWorld(true);
   }
   confirmPlacement(){
@@ -172,7 +192,7 @@ export class ToolSystem {
       offsetLocal:object.position.clone().sub(target.root.position).applyQuaternion(this.heldBaseInverseQuaternion),
       rotation:object.quaternion.clone(),
       physicsEnabled:!!object.userData.physicsEnabled,
-      frozen:!!object.userData.frozen
+      frozen:!!object.userData.frozen,previousBounds:new THREE.Box3(),currentBounds:new THREE.Box3()
     }));
     this.heldPhysicsState=this.heldMembers[0];this.lastHeldPosition=target.root.position.clone();
     for(const member of members){const d=member.userData;d.held=true;d.sleeping=false;d.velocity||=new THREE.Vector3();d.velocity.set(0,0,0);}
@@ -265,6 +285,7 @@ export class ToolSystem {
       const carryFactor=THREE.MathUtils.clamp(30/Math.max(12,data.mass||10),.55,1);
       this._previousHeldPosition.copy(this.held.position);
       this._previousHeldQuaternion.copy(this.held.quaternion);
+      for(const item of this.heldMembers)this.world.getPropBounds(item.object,item.previousBounds);
       this.held.position.lerp(target,1-Math.pow(1-positionAlpha,carryFactor));
       // Rotate only when the user requests it; interpolate orientation in quaternion space.
       this.heldRotationEuler.set(this.heldRotationOffset.x,this.heldRotationOffset.y,this.heldRotationOffset.z,'XYZ');
@@ -278,11 +299,23 @@ export class ToolSystem {
         for(const member of this.heldMembers)heldSet.add(member.object);
         let blocked=false;
         for(const item of this.heldMembers){
-          const heldBox=this.world.getPropBounds(item.object,this._heldBox);
+          const heldBox=this.world.getPropBounds(item.object,item.currentBounds);
           for(const other of this.world.props){
             if(heldSet.has(other)||other.userData?.ghost||other.userData?.held)continue;
             const otherBox=this.world.getPropBounds(other,this._otherBox);
-            if(heldBox.intersectsBox(otherBox)){blocked=true;break;}
+            if(!heldBox.intersectsBox(otherBox))continue;
+            const old=item.previousBounds;
+            const overlapX=Math.max(0,Math.min(heldBox.max.x,otherBox.max.x)-Math.max(heldBox.min.x,otherBox.min.x));
+            const overlapY=Math.max(0,Math.min(heldBox.max.y,otherBox.max.y)-Math.max(heldBox.min.y,otherBox.min.y));
+            const overlapZ=Math.max(0,Math.min(heldBox.max.z,otherBox.max.z)-Math.max(heldBox.min.z,otherBox.min.z));
+            const nowOverlap=overlapX*overlapY*overlapZ;
+            const oldX=Math.max(0,Math.min(old.max.x,otherBox.max.x)-Math.max(old.min.x,otherBox.min.x));
+            const oldY=Math.max(0,Math.min(old.max.y,otherBox.max.y)-Math.max(old.min.y,otherBox.min.y));
+            const oldZ=Math.max(0,Math.min(old.max.z,otherBox.max.z)-Math.max(old.min.z,otherBox.min.z));
+            const oldOverlap=oldX*oldY*oldZ;
+            // Allow pulling a prop out of a pre-existing overlap. Only block a
+            // move that materially increases penetration into another prop.
+            if(nowOverlap>Math.max(.0005,oldOverlap+.0015)){blocked=true;break;}
           }
           if(blocked)break;
         }

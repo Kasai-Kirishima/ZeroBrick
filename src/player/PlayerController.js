@@ -29,6 +29,7 @@ export class PlayerController {
   setAiming(value){this.aiming=!!value;this.camera.fov=this.aiming?Math.max(38,this.defaultFov*.68):this.defaultFov;this.camera.updateProjectionMatrix();this.updateCamera();}
   applyArcadeRecoil(amount=.018){this.recoilKick=Math.min(.09,this.recoilKick+Math.max(0,amount));}
   restoreHealth(){this.health=this.maxHealth;this.downed=false;this.fallPeakY=this.position.y;this.fallStartY=this.position.y;this.onHealthChange?.(this.health,this.maxHealth);}
+  heal(amount=25){if(this.downed)return 0;const before=this.health;const healing=Math.max(0,Number(amount)||0);this.health=THREE.MathUtils.clamp(this.health+healing,0,this.maxHealth);const restored=this.health-before;if(restored>0)this.onHealthChange?.(this.health,this.maxHealth);return restored;}
   applyDamage(amount=10){if(this.downed)return 0;const damage=Math.max(1,Number(amount)||1);this.health=THREE.MathUtils.clamp(this.health-damage,0,this.maxHealth);this.onHealthChange?.(this.health,this.maxHealth);if(this.health<=0){this.downed=true;this.active=false;}return damage;}
   applyFallDamage(distance){
     if(this.downed)return 0;
@@ -142,19 +143,21 @@ export class PlayerController {
       // the model's computed centre of mass. No arbitrary spin impulse is added.
       if(!data.frozen&&!data.held){
         data.physicsEnabled=true;data.velocity ||= new THREE.Vector3();data.angularVelocity ||= new THREE.Vector3();
-        const mass=Math.max(.5,data.mass||10),playerMass=this.mass||78;
-        const impulse=Math.min(1.15,Math.abs(amount)*7.0*(playerMass/(playerMass+mass)));
-        data.velocity[axis]+=Math.sign(amount)*impulse;data.velocity.clampLength?.(0,18);data.sleeping=false;data._stableTimer=0;
+        const mass=Math.max(.1,data.mass||10),playerMass=this.mass||78;
+        const isBall=data.colliderShape==='sphere';
+        const impulse=Math.min(isBall?2.25:1.15,Math.abs(amount)*(isBall?10.5:7.0)*(playerMass/(playerMass+mass)));
+        data.velocity[axis]+=Math.sign(amount)*impulse;data.velocity.clampLength?.(0,isBall?12:18);data.sleeping=false;data._stableTimer=0;
         const comLocal=data.centerOfMassLocal?.clone?.()||new THREE.Vector3(0,(data.height||1)*.5,0);
         const comWorld=blocker.localToWorld(comLocal);
-        const contact=new THREE.Vector3(this.position.x,this.position.y+.78,this.position.z);
+        const contact=new THREE.Vector3(this.position.x,this.position.y+(isBall ? .12 : .78),this.position.z);
         const lever=contact.sub(comWorld);
         const pushVector=new THREE.Vector3(axis==='x'?Math.sign(amount)*impulse*mass:0,0,axis==='z'?Math.sign(amount)*impulse*mass:0);
         const torque=lever.cross(pushVector);
         const inertia=data.inertiaLocal||new THREE.Vector3(mass,mass,mass);
         const localTorque=torque.clone().applyQuaternion(blocker.quaternion.clone().invert());
-        const localDelta=new THREE.Vector3(localTorque.x/Math.max(.12,inertia.x),localTorque.y/Math.max(.12,inertia.y),localTorque.z/Math.max(.12,inertia.z)).multiplyScalar(.035).applyQuaternion(blocker.quaternion);
-        data.angularVelocity.add(localDelta).clampLength?.(0,2.4);
+        const minimumInertia=isBall ? .0001 : .12;
+        const localDelta=new THREE.Vector3(localTorque.x/Math.max(minimumInertia,inertia.x),localTorque.y/Math.max(minimumInertia,inertia.y),localTorque.z/Math.max(minimumInertia,inertia.z)).multiplyScalar(isBall?1:.035).applyQuaternion(blocker.quaternion);
+        data.angularVelocity.add(localDelta).clampLength?.(0,isBall?12:2.4);
       }
     };
     tryAxis('x',delta.x);

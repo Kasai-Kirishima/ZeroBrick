@@ -1950,3 +1950,211 @@ input[type=range]{touch-action:pan-x;cursor:pointer}
   #fps-readout.diag-readout{right:calc(env(safe-area-inset-right,0px) + 8px)!important;top:calc(env(safe-area-inset-top,0px) + 82px)!important;font-size:9px!important;padding:4px 6px!important;}
   #stats-readout.diag-readout.stats{right:calc(env(safe-area-inset-right,0px) + 8px)!important;top:calc(env(safe-area-inset-top,0px) + 110px)!important;}
 }
+
+/* ZeroBrick v0.3.51 — one visual language and independently configurable HUD anchors. */
+:root{
+  --hud-control-size:40px;
+  --hud-control-bg:rgba(8,18,11,.92);
+  --hud-control-border:rgba(183,223,119,.58);
+  --hud-control-fg:#dff0ca;
+}
+.weapon-inventory{
+  position:fixed!important;left:var(--inventory-control-x,4%)!important;top:var(--inventory-control-y,16%)!important;
+  right:auto!important;bottom:auto!important;transform:none!important;z-index:52!important;
+  align-items:flex-start!important;gap:7px!important;
+}
+.weapon-inventory-toggle.round-control,
+#tool-dock .tool-icon-btn:not(.hidden),
+#gravity-hud .gravity-control{
+  box-sizing:border-box!important;width:var(--hud-control-size)!important;height:var(--hud-control-size)!important;
+  min-width:var(--hud-control-size)!important;min-height:var(--hud-control-size)!important;
+  max-width:var(--hud-control-size)!important;max-height:var(--hud-control-size)!important;
+  padding:0!important;border:1px solid var(--hud-control-border)!important;border-radius:50%!important;
+  background:var(--hud-control-bg)!important;color:var(--hud-control-fg)!important;
+  box-shadow:0 2px 8px rgba(0,0,0,.34)!important;text-shadow:none!important;
+}
+.weapon-inventory-toggle .inventory-icon{font-size:19px!important;color:var(--hud-control-fg)!important;line-height:1!important;}
+.weapon-inventory-toggle small{display:none!important;}
+.weapon-inventory-toggle.open{background:rgba(42,65,33,.96)!important;border-color:var(--hud-control-border)!important;}
+.weapon-inventory-list{
+  position:absolute!important;left:calc(100% + 8px)!important;right:auto!important;top:0!important;bottom:auto!important;
+  transform:none!important;display:grid!important;grid-template-columns:repeat(2,var(--hud-control-size))!important;
+  grid-auto-rows:var(--hud-control-size)!important;gap:7px!important;width:max-content!important;
+  max-width:none!important;max-height:min(68dvh,420px)!important;padding:0!important;overflow:auto!important;
+  background:transparent!important;border:0!important;border-radius:0!important;box-shadow:none!important;
+  backdrop-filter:none!important;-webkit-backdrop-filter:none!important;
+}
+.weapon-slot{
+  width:var(--hud-control-size)!important;height:var(--hud-control-size)!important;min-width:var(--hud-control-size)!important;
+  min-height:var(--hud-control-size)!important;max-width:var(--hud-control-size)!important;max-height:var(--hud-control-size)!important;
+  display:grid!important;place-items:center!important;grid-template-rows:1fr!important;gap:0!important;
+  padding:0!important;border:0!important;border-radius:50%!important;background:transparent!important;
+}
+.weapon-slot .slot-icon{
+  width:var(--hud-control-size)!important;height:var(--hud-control-size)!important;min-width:var(--hud-control-size)!important;
+  display:grid!important;place-items:center!important;border:1px solid var(--hud-control-border)!important;
+  border-radius:50%!important;background:var(--hud-control-bg)!important;color:var(--hud-control-fg)!important;
+  font-size:19px!important;line-height:1!important;
+}
+.weapon-slot small{display:none!important;}
+.weapon-slot.selected .slot-icon{background:rgba(42,65,33,.96)!important;border-color:var(--hud-control-border)!important;box-shadow:0 0 0 2px rgba(183,223,119,.2)!important;}
+#tool-dock.tool-dock:not(.hidden){
+  position:fixed!important;left:var(--blueprint-control-x,96%)!important;right:auto!important;
+  top:var(--blueprint-control-y,38%)!important;bottom:auto!important;transform:translate(-100%,-50%)!important;
+  width:max-content!important;max-width:none!important;max-height:min(76dvh,560px)!important;
+  display:grid!important;grid-template-columns:repeat(2,var(--hud-control-size))!important;
+  grid-auto-rows:var(--hud-control-size)!important;align-content:center!important;justify-items:center!important;
+  gap:7px!important;padding:0!important;margin:0!important;overflow-y:auto!important;overflow-x:hidden!important;
+  background:transparent!important;border:0!important;border-radius:0!important;box-shadow:none!important;
+  backdrop-filter:none!important;-webkit-backdrop-filter:none!important;z-index:53!important;pointer-events:auto!important;
+}
+#tool-dock .tool-icon-btn:not(.hidden){display:grid!important;place-items:center!important;font-size:0!important;line-height:1!important;}
+#tool-dock .tool-icon-btn:not(.hidden)::before{font-size:19px!important;line-height:1!important;color:var(--hud-control-fg)!important;}
+#tool-dock .tool-icon-btn:not(.hidden).active{background:rgba(42,65,33,.96)!important;border-color:var(--hud-control-border)!important;outline:2px solid rgba(183,223,119,.24)!important;outline-offset:1px!important;}
+#tool-dock .tool-icon-btn.danger-button:not(.hidden),
+#tool-dock .tool-icon-btn[data-tool-action="delete"]:not(.hidden),
+#tool-dock .tool-icon-btn[data-tool-action="duplicate"]:not(.hidden),
+#tool-dock .tool-icon-btn[data-tool-action="freeze"]:not(.hidden),
+#tool-dock .tool-icon-btn[data-tool-action="noclip"]:not(.hidden),
+#tool-dock .tool-icon-btn[data-tool-action="throw"]:not(.hidden),
+#tool-dock .tool-icon-btn[data-tool-action="raise"]:not(.hidden),
+#tool-dock .tool-icon-btn[data-tool-action="lower"]:not(.hidden){
+  background:var(--hud-control-bg)!important;border-color:var(--hud-control-border)!important;color:var(--hud-control-fg)!important;
+}
+#tool-dock .tool-icon-btn:not(.hidden)::before{--tool-glyph-color:var(--hud-control-fg)!important;color:var(--hud-control-fg)!important;}
+#gravity-hud.gravity-hud:not(.hidden){
+  position:fixed!important;left:var(--gravity-control-x,96%)!important;right:auto!important;
+  top:var(--gravity-control-y,72%)!important;bottom:auto!important;transform:translate(-100%,-50%)!important;
+  width:max-content!important;height:auto!important;display:block!important;z-index:54!important;pointer-events:auto!important;
+}
+.gravity-hud-actions{
+  display:flex!important;flex-direction:column!important;align-items:center!important;gap:7px!important;
+  width:max-content!important;height:auto!important;min-width:0!important;padding:0!important;margin:0!important;
+  background:transparent!important;border:0!important;border-radius:0!important;box-shadow:none!important;
+  backdrop-filter:none!important;-webkit-backdrop-filter:none!important;
+}
+#gravity-hud .gravity-control{display:grid!important;place-items:center!important;font-size:20px!important;line-height:1!important;}
+#gravity-hud .gravity-control.primary{background:rgba(42,65,33,.96)!important;color:var(--hud-control-fg)!important;border-color:var(--hud-control-border)!important;}
+#gravity-hud .gravity-control.gravity-mode-open{font-size:0!important;}
+#gravity-hud .gravity-control.gravity-mode-open::before{content:"✧"!important;font-size:20px!important;line-height:1!important;color:var(--hud-control-fg)!important;}
+.gravity-mode-menu{
+  left:auto!important;right:calc(100% + 8px)!important;top:50%!important;bottom:auto!important;
+  transform:translateY(-50%)!important;z-index:56!important;
+}
+#tool-dock .tool-icon-btn.hidden{display:none!important;}
+#weapon-inventory-list.hidden{display:none!important;}
+#weapon-inventory-list:not(.hidden){display:grid!important;}
+.control-layout-settings .control-position-group{padding:5px 0 10px;border-top:1px solid rgba(191,220,167,.08);}
+.control-layout-settings .control-position-group>b{display:block;padding-top:7px;font-size:11px;color:#d8e7ce;}
+.control-layout-settings .setting-row{padding:7px 0;}
+.control-layout-settings .setting-row input[type=range]{max-width:220px;width:48%;}
+.control-layout-settings output{font-variant-numeric:tabular-nums;color:var(--green2);}
+@media(max-width:760px),(pointer:coarse){
+  :root{--hud-control-size:40px;}
+  .weapon-inventory{left:var(--inventory-control-x,4%)!important;top:var(--inventory-control-y,16%)!important;right:auto!important;}
+  #tool-dock.tool-dock:not(.hidden){left:var(--blueprint-control-x,96%)!important;right:auto!important;top:var(--blueprint-control-y,38%)!important;transform:translate(-100%,-50%)!important;grid-template-columns:repeat(2,var(--hud-control-size))!important;grid-auto-rows:var(--hud-control-size)!important;max-height:76dvh!important;max-width:none!important;gap:7px!important;}
+  #gravity-hud.gravity-hud:not(.hidden){left:var(--gravity-control-x,96%)!important;right:auto!important;top:var(--gravity-control-y,72%)!important;bottom:auto!important;transform:translate(-100%,-50%)!important;}
+  .gravity-mode-menu{left:auto!important;right:calc(100% + 8px)!important;top:50%!important;bottom:auto!important;transform:translateY(-50%)!important;}
+}
+
+
+/* ZeroBrick v0.3.51 — unify button glyphs and keep the gravity popup on-screen. */
+#game-hud #tool-dock .tool-icon-btn:not(.hidden){
+  width:var(--hud-control-size)!important;height:var(--hud-control-size)!important;
+  min-width:var(--hud-control-size)!important;min-height:var(--hud-control-size)!important;
+  max-width:var(--hud-control-size)!important;max-height:var(--hud-control-size)!important;
+  border-radius:50%!important;background:var(--hud-control-bg)!important;
+  border:1px solid var(--hud-control-border)!important;color:var(--hud-control-fg)!important;
+}
+#game-hud #tool-dock .tool-icon-btn:not(.hidden)::before{
+  color:var(--hud-control-fg)!important;-webkit-text-fill-color:var(--hud-control-fg)!important;
+}
+#game-hud #tool-dock #tool-wire::before,
+#game-hud #tool-dock #tool-group-commit::before,
+#game-hud #tool-dock #tool-group-clear::before{
+  color:var(--hud-control-fg)!important;-webkit-text-fill-color:var(--hud-control-fg)!important;
+}
+#game-hud #gravity-hud .gravity-control{
+  font-size:19px!important;width:var(--hud-control-size)!important;height:var(--hud-control-size)!important;
+  min-width:var(--hud-control-size)!important;min-height:var(--hud-control-size)!important;
+  max-width:var(--hud-control-size)!important;max-height:var(--hud-control-size)!important;
+  border-radius:50%!important;background:var(--hud-control-bg)!important;
+  border:1px solid var(--hud-control-border)!important;color:var(--hud-control-fg)!important;
+}
+#game-hud #gravity-hud .gravity-control::before{color:var(--hud-control-fg)!important;-webkit-text-fill-color:var(--hud-control-fg)!important;}
+#game-hud .weapon-slot .slot-icon,
+#game-hud .weapon-inventory-toggle .inventory-icon{
+  color:var(--hud-control-fg)!important;-webkit-text-fill-color:var(--hud-control-fg)!important;
+  font-family:Arial, sans-serif!important;font-variant-emoji:text!important;
+}
+.gravity-mode-menu{
+  left:clamp(8px,calc(var(--gravity-control-x,96%) - 250px),calc(100vw - 238px))!important;
+  right:auto!important;top:var(--gravity-control-y,72%)!important;bottom:auto!important;
+  transform:translateY(-50%)!important;width:min(230px,calc(100vw - 16px))!important;
+  max-height:min(75dvh,520px)!important;z-index:76!important;
+}
+@media(max-width:760px),(pointer:coarse){
+  #game-hud #tool-dock .tool-icon-btn:not(.hidden),#game-hud #gravity-hud .gravity-control{--hud-control-size:40px;}
+  .gravity-mode-menu{left:clamp(8px,calc(var(--gravity-control-x,96%) - 222px),calc(100vw - 208px))!important;width:min(200px,calc(100vw - 16px))!important;}
+}
+
+
+/* Final priority override: all three tool families use the same monochrome glyph and button skin. */
+#game-hud #tool-dock .tool-icon-btn:not(.hidden),
+#game-hud #gravity-hud .gravity-control{
+  background:var(--hud-control-bg)!important;border:1px solid var(--hud-control-border)!important;
+  color:var(--hud-control-fg)!important;box-shadow:0 2px 8px rgba(0,0,0,.34)!important;
+}
+#game-hud #tool-dock .tool-icon-btn:not(.hidden)::before,
+#game-hud #gravity-hud .gravity-control::before,
+#game-hud .weapon-slot .slot-icon,
+#game-hud .weapon-inventory-toggle .inventory-icon{
+  color:var(--hud-control-fg)!important;-webkit-text-fill-color:var(--hud-control-fg)!important;
+  filter:none!important;text-shadow:none!important;
+}
+#game-hud #tool-dock .tool-icon-btn:not(.hidden).active,
+#game-hud #gravity-hud .gravity-control.active,
+#game-hud .weapon-slot.selected .slot-icon{
+  background:rgba(42,65,33,.96)!important;border-color:var(--hud-control-border)!important;
+}
+.gravity-mode-menu{
+  left:clamp(8px,calc(var(--gravity-control-x,96%) - 250px),calc(100vw - 238px))!important;
+  right:auto!important;top:clamp(12px,var(--gravity-control-y,72%),calc(100dvh - 12px))!important;
+  bottom:auto!important;transform:translateY(-50%)!important;
+  width:min(230px,calc(100vw - 16px))!important;max-height:75dvh!important;
+}
+@media(max-width:760px),(pointer:coarse){
+  .gravity-mode-menu{left:clamp(8px,calc(var(--gravity-control-x,96%) - 220px),calc(100vw - 208px))!important;width:min(200px,calc(100vw - 16px))!important;}
+}
+
+
+/* Position sliders work across the full viewport: controls flip their anchor near either edge. */
+.weapon-inventory.anchor-left{transform:none!important;}
+.weapon-inventory.anchor-left .weapon-inventory-list{left:calc(100% + 8px)!important;right:auto!important;}
+.weapon-inventory.anchor-right{transform:translateX(-100%)!important;}
+.weapon-inventory.anchor-right .weapon-inventory-list{left:auto!important;right:calc(100% + 8px)!important;}
+#tool-dock.anchor-left{transform:translate(0,-50%)!important;}
+#tool-dock:not(.anchor-left){transform:translate(-100%,-50%)!important;}
+#gravity-hud.anchor-left{transform:translate(0,-50%)!important;}
+#gravity-hud:not(.anchor-left){transform:translate(-100%,-50%)!important;}
+#game-hud #tool-dock #tool-grab::before{content:"◈"!important;}
+html.gravity-control-anchor-left .gravity-mode-menu{
+  left:clamp(8px,calc(var(--gravity-control-x,4%) + 48px),calc(100vw - 238px))!important;
+}
+#tool-dock.tool-dock.anchor-left:not(.hidden){transform:translate(0,-50%)!important;}
+#gravity-hud.gravity-hud.anchor-left:not(.hidden){transform:translate(0,-50%)!important;}
+#game-hud #gravity-hud .gravity-control{font-size:19px!important;}
+
+/* ZeroBrick v0.3.52 — player inventory and five quick-use slots */
+.inventory-mode-picker{display:flex;align-items:center;justify-content:space-between;gap:16px;margin:8px 5vw 12px;padding:13px 16px;border:1px solid rgba(178,205,136,.24);border-radius:13px;background:rgba(13,21,15,.8)}
+.inventory-mode-picker>div:first-child{display:flex;flex-direction:column;gap:4px}.inventory-mode-picker strong{font-size:12px}.inventory-mode-picker small{font-size:10px;color:var(--muted)}
+.inventory-mode-options{display:flex;gap:8px;flex-wrap:wrap}.inventory-mode-option{border:1px solid rgba(178,205,136,.3);border-radius:9px;padding:9px 13px;background:rgba(255,255,255,.035);color:var(--text);font-size:10px;font-weight:700}.inventory-mode-option.selected{background:rgba(142,190,85,.18);border-color:var(--green2);color:#e4f5d0;box-shadow:inset 0 0 0 1px rgba(183,223,119,.1)}
+.inventory-open-btn{position:absolute;left:calc(env(safe-area-inset-left,0px) + 12px);bottom:calc(env(safe-area-inset-bottom,0px) + 95px);z-index:62;width:42px;height:42px;border-radius:12px;border:1px solid var(--hud-control-border);background:var(--hud-control-bg);color:var(--hud-control-fg);font-size:21px;box-shadow:0 4px 12px rgba(0,0,0,.24)}
+.quick-access-bar{position:absolute;left:50%;bottom:calc(env(safe-area-inset-bottom,0px) + 12px);transform:translateX(-50%);z-index:58;display:flex;gap:7px;padding:0;background:transparent;pointer-events:auto}
+.quick-access-slot{width:52px;height:52px;position:relative;display:grid;place-items:center;border:1px solid rgba(219,232,203,.72);border-radius:11px;background:rgba(25,34,26,.78);color:#e6efdf;box-shadow:0 3px 10px rgba(0,0,0,.28);backdrop-filter:blur(5px)}
+.quick-access-slot>small{position:absolute;left:5px;top:3px;font-size:9px;color:#c4d3b8}.quick-access-slot>span{font-size:24px;line-height:1}.quick-access-slot>b{position:absolute;right:4px;bottom:2px;font-size:10px;background:#18251b;padding:1px 4px;border-radius:6px}.quick-access-slot.filled{border-color:#b7df77;background:rgba(47,69,36,.84)}
+.inventory-panel{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(520px,calc(100vw - 30px));max-height:min(72dvh,620px);z-index:100;background:rgba(15,23,18,.97);border:1px solid rgba(183,223,119,.35);border-radius:15px;box-shadow:0 18px 60px rgba(0,0,0,.54);display:flex;flex-direction:column;overflow:hidden;pointer-events:auto;backdrop-filter:blur(12px)}
+.inventory-panel.hidden{display:none!important}.inventory-panel>header{display:flex;align-items:center;justify-content:space-between;padding:12px 15px;border-bottom:1px solid rgba(183,223,119,.18);font:600 12px Orbitron;letter-spacing:.08em}.inventory-panel>header button{border:0;background:transparent;color:#eef5e9;font-size:25px;line-height:1;padding:0 4px}
+.inventory-items-list{padding:12px;display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:8px;overflow:auto;overscroll-behavior:contain}.inventory-item-card{display:flex;align-items:center;gap:9px;min-width:0;padding:10px;border:1px solid rgba(190,210,173,.16);border-radius:10px;background:rgba(255,255,255,.035)}.inventory-item-icon{width:38px;height:38px;flex:0 0 38px;display:grid;place-items:center;border-radius:8px;background:rgba(141,178,103,.12);font-size:22px}.inventory-item-meta{display:flex;flex:1;min-width:0;flex-direction:column;gap:3px}.inventory-item-meta strong{font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.inventory-item-meta small{font-size:10px;color:#aebba8}.inventory-item-action,.inventory-quick-assign select{border:1px solid rgba(183,223,119,.3);border-radius:7px;background:#263728;color:#ecf5e7;padding:7px 9px;font-size:10px}.inventory-quick-assign{display:flex;flex-direction:column;gap:3px;font-size:9px;color:#b6c5ac}.inventory-quick-assign select{padding:5px}.inventory-empty{grid-column:1/-1;color:#aab8a2;text-align:center;font-size:12px;padding:24px 12px}
+.prop-card-wrap{display:flex;flex-direction:column;gap:5px;min-width:0}.prop-card-wrap .prop-card{width:100%}.prop-add-inventory{min-height:29px;border:1px solid rgba(183,223,119,.24);border-radius:7px;background:rgba(91,125,61,.18);color:#dbe9d0;font-size:9px;font-weight:700}.prop-add-inventory:disabled{opacity:.42;cursor:not-allowed}
+@media(max-width:650px){.inventory-mode-picker{align-items:stretch;flex-direction:column;margin:8px 4vw}.inventory-mode-options{display:grid;grid-template-columns:1fr 1fr}.inventory-mode-option{padding:9px 7px}.quick-access-slot{width:46px;height:46px}.quick-access-bar{gap:5px;bottom:calc(env(safe-area-inset-bottom,0px) + 8px)}.inventory-open-btn{bottom:calc(env(safe-area-inset-bottom,0px) + 70px)}.inventory-items-list{grid-template-columns:1fr}.inventory-panel{max-height:75dvh}}

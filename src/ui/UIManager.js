@@ -3,14 +3,117 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { APP, PROP_LIBRARY } from '../config.js';
 
 export class UIManager {
-  constructor(saveSystem){this.saves=saveSystem;this.callbacks={};this.settings=this.saves.getSettings(APP.defaultSettings);if(!this.settings._physicsSpawnMigrated){this.settings.physicsOnSpawn=true;this.settings._physicsSpawnMigrated=true;this.saves.saveSettings(this.settings);}if(!this.settings._fpsHudMigrated){this.settings.showFPS=true;this.settings._fpsHudMigrated=true;this.saves.saveSettings(this.settings);}this.profile=this.saves.getProfile();this.activeScreen='main-menu';this.spawnTab='props';this.spawnCategory='Все';this.activeToolPanel='blueprint';this.selectedProp='Bocka';this.selectedMap='FlatGrass';this.blueprintAction='move';this.blueprintSelectionCount=0;this.avatarBusy=false;this.avatarLoadToken=0;this.toastTimer=null;this.hitMarkerTimer=null;this.previewRenderer=null;this.previewScene=null;this.previewCamera=null;this.previewGroup=null;this.previewSurface=null;this.previewRequest=0;this.previewQueue=[];this.previewPending=new Map();this.previewBusy=false;this.previewImageCache=new Map();this.propPreviewObserver=null;this.bindBase();document.querySelectorAll('.health-widget').forEach((el,i)=>{if(i>0)el.remove();});this.syncProfile();this.syncSettings();this.setVersionLabel();this.setKeyBindings(this.settings.keyBindings||{});}
+  constructor(saveSystem){this.saves=saveSystem;this.callbacks={};this.settings=this.saves.getSettings(APP.defaultSettings);this.inventoryMode=this.settings.inventoryMode==='without'?'without':'with';this.inventoryEnabled=false;this.inventoryState={items:[],quickSlots:[null,null,null,null,null]};this.noInventoryWeapons=new Set();this.settings.controlLayout=this.normalizeControlLayout(this.settings.controlLayout);if(!this.settings._physicsSpawnMigrated){this.settings.physicsOnSpawn=true;this.settings._physicsSpawnMigrated=true;this.saves.saveSettings(this.settings);}if(!this.settings._fpsHudMigrated){this.settings.showFPS=true;this.settings._fpsHudMigrated=true;this.saves.saveSettings(this.settings);}this.profile=this.saves.getProfile();this.activeScreen='main-menu';this.spawnTab='props';this.spawnCategory='Все';this.activeToolPanel='blueprint';this.selectedProp='Bocka';this.selectedMap='FlatGrass';this.blueprintAction='move';this.blueprintSelectionCount=0;this.avatarBusy=false;this.avatarLoadToken=0;this.toastTimer=null;this.hitMarkerTimer=null;this.previewRenderer=null;this.previewScene=null;this.previewCamera=null;this.previewGroup=null;this.previewSurface=null;this.previewRequest=0;this.previewQueue=[];this.previewPending=new Map();this.previewBusy=false;this.previewImageCache=new Map();this.propPreviewObserver=null;this.bindBase();document.querySelectorAll('.health-widget').forEach((el,i)=>{if(i>0)el.remove();});this.syncProfile();this.syncSettings();this.setVersionLabel();this.setKeyBindings(this.settings.keyBindings||{});}
   setCallbacks(callbacks){this.callbacks=callbacks;}
   byId(id){return document.getElementById(id);}
+  normalizeControlLayout(layout={}){
+    const defaults=APP.defaultSettings.controlLayout;
+    const result={};
+    for(const group of ['inventory','blueprint','gravity']){
+      const value=layout?.[group]||{};
+      result[group]={x:THREE.MathUtils.clamp(Number(value.x??defaults[group].x)||defaults[group].x,2,98),y:THREE.MathUtils.clamp(Number(value.y??defaults[group].y)||defaults[group].y,4,94)};
+    }
+    return result;
+  }
+  syncControlLayout(){
+    const layout=this.normalizeControlLayout(this.settings.controlLayout);
+    this.settings.controlLayout=layout;
+    for(const [group,ids] of Object.entries({inventory:['control-inventory-x','control-inventory-y'],blueprint:['control-blueprint-x','control-blueprint-y'],gravity:['control-gravity-x','control-gravity-y']})){
+      const [xId,yId]=ids,point=layout[group];
+      document.documentElement.style.setProperty(`--${group}-control-x`,`${point.x}%`);
+      document.documentElement.style.setProperty(`--${group}-control-y`,`${point.y}%`);
+      const anchorElement=this.byId(group==='inventory'?'weapon-inventory':group==='blueprint'?'tool-dock':'gravity-hud');
+      anchorElement?.classList.toggle('anchor-left',group==='inventory'?point.x<=50:point.x<50);
+      anchorElement?.classList.toggle('anchor-right',group==='inventory'&&point.x>50);
+      if(group==='gravity')document.documentElement.classList.toggle('gravity-control-anchor-left',point.x<50);
+      for(const [id,value] of [[xId,point.x],[yId,point.y]]){
+        const input=this.byId(id),output=this.byId(`${id}-value`);
+        if(input)input.value=String(value);
+        if(output)output.textContent=`${value}%`;
+      }
+    }
+  }
   showScreen(id){document.querySelectorAll('.screen').forEach(s=>s.classList.remove('active'));this.byId(id)?.classList.add('active');this.activeScreen=id;}
   isGameActive(){return this.activeScreen==='game-screen'&&this.byId('pause-overlay')?.classList.contains('hidden')&&this.byId('game-settings-overlay')?.classList.contains('hidden');}
-  showGame(mapKey){this.showScreen('game-screen');this.setSpawnOpen(false);this.hideModal('pause-overlay');this.hideModal('game-settings-overlay');}
+  showGame(mapKey){this.showScreen('game-screen');this.setInventoryPanelOpen(false);this.setSpawnOpen(false);this.hideModal('pause-overlay');this.hideModal('game-settings-overlay');}
   showMain(){this.showScreen('main-menu');}
-  showSingle(){this.renderSaves();this.showScreen('single-menu');this.selectMap(this.selectedMap);}
+  showSingle(){this.renderSaves();this.showScreen('single-menu');this.selectMap(this.selectedMap);this.syncInventoryModeButtons();}
+  syncInventoryModeButtons(){
+    document.querySelectorAll('[data-inventory-mode]').forEach(button=>{
+      const selected=button.dataset.inventoryMode===this.inventoryMode;
+      button.classList.toggle('selected',selected);button.setAttribute('aria-pressed',String(selected));
+    });
+  }
+  setInventoryMode(mode){
+    this.inventoryMode=mode==='without'?'without':'with';
+    this.settings={...this.settings,inventoryMode:this.inventoryMode};
+    this.saves.saveSettings(this.settings);this.syncInventoryModeButtons();
+  }
+  setInventoryState(enabled,state={items:[],quickSlots:[null,null,null,null,null]}){
+    const wasEnabled=this.inventoryEnabled;this.inventoryEnabled=!!enabled;this.inventoryState=state||{items:[],quickSlots:[]};if(!this.inventoryEnabled&&wasEnabled)this.noInventoryWeapons.clear();
+    this.byId('inventory-open-btn')?.classList.toggle('hidden',!this.inventoryEnabled);
+    this.byId('quick-access-bar')?.classList.toggle('hidden',!this.inventoryEnabled);
+    const items=new Map((this.inventoryState.items||[]).map(item=>[item.key,item]));
+    const weaponKeys=['vintar','gravipistol'];
+    for(const [key,id] of [['vintar','vintar-btn'],['gravipistol','gravipistol-btn']]){
+      const button=this.byId(id);if(!button)continue;
+      const available=this.inventoryEnabled?(items.get(key)?.count>0):this.noInventoryWeapons.has(key);
+      button.classList.toggle('hidden',!available);button.disabled=!available;
+    }
+    this.renderQuickSlots();this.renderInventoryItems();
+    if(!this.inventoryEnabled)this.setInventoryPanelOpen(false);
+  }
+  renderQuickSlots(){
+    const root=this.byId('quick-access-bar');if(!root)return;
+    const slots=this.inventoryState.quickSlots||[];const items=new Map((this.inventoryState.items||[]).map(item=>[item.key,item]));
+    root.querySelectorAll('[data-quick-slot]').forEach(button=>{
+      const key=slots[Number(button.dataset.quickSlot)],item=key?items.get(key):null;
+      button.classList.toggle('filled',!!item);button.innerHTML=`<small>${Number(button.dataset.quickSlot)+1}</small><span>${item?item.icon:'＋'}</span>${item?`<b>${item.count}</b>`:''}`;
+      button.title=item?`${item.label} · нажми, чтобы использовать`:`Пустой быстрый слот ${Number(button.dataset.quickSlot)+1}`;
+    });
+  }
+  renderInventoryItems(){
+    const root=this.byId('inventory-items-list');if(!root)return;root.innerHTML='';
+    const items=this.inventoryState.items||[];
+    if(!items.length){root.innerHTML='<p class="inventory-empty">Инвентарь пуст. Подбирай предметы клавишей E.</p>';return;}
+    for(const item of items){
+      const card=document.createElement('article');card.className='inventory-item-card';
+      const icon=document.createElement('span');icon.className='inventory-item-icon';icon.textContent=item.icon||'□';
+      const title=document.createElement('strong');title.textContent=item.label;
+      const count=document.createElement('small');count.textContent=`× ${item.count}`;
+      const meta=document.createElement('div');meta.className='inventory-item-meta';meta.append(title,count);
+      card.append(icon,meta);
+      if(item.type==='weapon'){
+        const select=document.createElement('button');select.type='button';select.className='inventory-item-action';select.textContent='Выбрать';select.dataset.selectInventoryWeapon=item.key;card.append(select);
+      }
+      if(item.key==='tabletki'){
+        const label=document.createElement('label');label.className='inventory-quick-assign';label.textContent='Быстрый слот';
+        const select=document.createElement('select');select.dataset.assignQuickSlot=item.key;select.innerHTML='<option value="">Не назначено</option>'+[0,1,2,3,4].map(i=>`<option value="${i}">Слот ${i+1}</option>`).join('');
+        const existing=(this.inventoryState.quickSlots||[]).indexOf(item.key);select.value=existing>=0?String(existing):'';label.append(select);card.append(label);
+      }
+      root.append(card);
+    }
+  }
+  resetNoInventoryWeaponAccess(){this.noInventoryWeapons.clear();}
+  markNoInventoryWeaponAvailable(key){if(key==='vintar'||key==='gravipistol'){this.noInventoryWeapons.add(key);this.setInventoryState(false,this.inventoryState);}}
+  hasWeaponAccess(key){return this.inventoryEnabled?(this.inventoryState.items||[]).some(item=>item.key===key&&item.count>0):this.noInventoryWeapons.has(key);}
+
+  setInventoryPanelOpen(open){
+    if(!this.inventoryEnabled&&open)return;
+    const panel=this.byId('inventory-panel');if(!panel)return;
+    if(open)this.setInventoryOpen(false);
+    panel.classList.toggle('hidden',!open);panel.classList.toggle('open',!!open);
+    if(open!==this.inventoryPanelOpen){this.inventoryPanelOpen=!!open;this.callbacks.onInventoryOpenChange?.(!!open);}
+  }
+  handleInventoryClick(e){
+    const weapon=e.target.closest('[data-select-inventory-weapon]');
+    if(weapon){this.callbacks.onInventorySelectWeapon?.(weapon.dataset.selectInventoryWeapon);this.setInventoryPanelOpen(false);}
+  }
+  handleInventoryChange(e){
+    const select=e.target.closest('[data-assign-quick-slot]');if(!select)return;
+    const key=select.dataset.assignQuickSlot;const oldIndex=(this.inventoryState.quickSlots||[]).indexOf(key);const index=select.value===''?oldIndex:Number(select.value);if(index>=0)this.callbacks.onInventoryAssign?.(index,select.value===''?null:key);
+  }
+
   selectMap(mapKey){
     if(!APP.maps[mapKey])mapKey='FlatGrass';
     this.selectedMap=mapKey;
@@ -19,7 +122,7 @@ export class UIManager {
   }
   setVersionLabel(){const version=`v${APP.version}`;for(const id of ['app-version','footer-version']){const el=this.byId(id);if(el)el.textContent=version;}}
   openSettings(){this.syncSettings();this.showScreen('settings-screen');}
-  showPause(propCount=0){const count=this.byId('pause-prop-count');if(count)count.textContent=`Пропов на карте: ${Math.max(0,Number(propCount)||0)}`;this.showModal('pause-overlay');this.byId('spawn-panel').classList.add('hidden');this.byId('tool-dock').classList.add('hidden');}
+  showPause(propCount=0){this.setInventoryPanelOpen(false);const count=this.byId('pause-prop-count');if(count)count.textContent=`Пропов на карте: ${Math.max(0,Number(propCount)||0)}`;this.showModal('pause-overlay');this.byId('spawn-panel').classList.add('hidden');this.byId('tool-dock').classList.add('hidden');}
   hidePause(){this.hideModal('pause-overlay');this.syncToolDock();}
   showModal(id){this.byId(id)?.classList.remove('hidden');}
   hideModal(id){this.byId(id)?.classList.add('hidden');}
@@ -62,7 +165,7 @@ export class UIManager {
     const cross=this.byId('crosshair');if(cross)cross.classList.toggle('hidden',!value);
     this.settings.showCrosshair=!!value;
   }
-  setSpawnOpen(open){const wasOpen=this.isSpawnOpen();open=!!open;this.byId('spawn-panel').classList.toggle('hidden',!open);this.byId('game-screen')?.classList.toggle('spawn-open',open);if(open){this.renderSpawnTab(this.spawnTab);}this.syncToolDock();if(wasOpen!==open)this.callbacks.onSpawnOpenChange?.(open);}
+  setSpawnOpen(open){const wasOpen=this.isSpawnOpen();open=!!open;if(open)this.setInventoryPanelOpen(false);this.byId('spawn-panel').classList.toggle('hidden',!open);this.byId('game-screen')?.classList.toggle('spawn-open',open);if(open){this.renderSpawnTab(this.spawnTab);}this.syncToolDock();if(wasOpen!==open)this.callbacks.onSpawnOpenChange?.(open);}
   setSitAvailability(available){const button=this.byId('mobile-interact');if(!button)return;button.classList.toggle('near-seat',!!available);button.title=available?'Сесть / встать (E)':'Взаимодействовать (E)';}
   setWeaponEquipped(value){
     this.byId('vintar-btn')?.classList.toggle('selected',!!value);
@@ -105,7 +208,13 @@ export class UIManager {
     this.byId('close-exit-modal').addEventListener('click',()=>this.hideModal('exit-modal'));
     document.querySelectorAll('[data-back="main"]').forEach(b=>b.addEventListener('click',()=>this.showMain()));
     document.querySelectorAll('.map-card').forEach(b=>b.addEventListener('click',e=>{e.preventDefault();e.stopPropagation();this.selectMap(b.dataset.map);}));
-    this.byId('start-selected-map-btn')?.addEventListener('click',()=>this.callbacks.onStartMap?.(this.selectedMap));
+    this.byId('start-selected-map-btn')?.addEventListener('click',()=>this.callbacks.onStartMap?.(this.selectedMap,this.inventoryMode));
+    document.querySelectorAll('[data-inventory-mode]').forEach(b=>b.addEventListener('click',()=>this.setInventoryMode(b.dataset.inventoryMode)));
+    this.byId('inventory-open-btn')?.addEventListener('click',()=>this.setInventoryPanelOpen(true));
+    this.byId('inventory-close-btn')?.addEventListener('click',()=>this.setInventoryPanelOpen(false));
+    this.byId('inventory-items-list')?.addEventListener('click',e=>this.handleInventoryClick(e));
+    this.byId('inventory-items-list')?.addEventListener('change',e=>this.handleInventoryChange(e));
+    this.byId('quick-access-bar')?.addEventListener('click',e=>{const b=e.target.closest('[data-quick-slot]');if(b)this.callbacks.onInventoryQuickSlot?.(Number(b.dataset.quickSlot));});
     this.byId('load-saves-btn').addEventListener('click',e=>{e.preventDefault();e.stopPropagation();this.renderSaves();this.showModal('saves-overlay');});
     document.querySelectorAll('[data-close]').forEach(b=>b.addEventListener('click',()=>this.hideModal(b.dataset.close)));
     this.byId('save-profile-btn').addEventListener('click',()=>this.saveProfileFromForm());
@@ -171,6 +280,7 @@ export class UIManager {
     this.byId('mobile-jump').addEventListener('contextmenu',e=>e.preventDefault());
     ['graphics-quality','shadows-toggle','antialias-toggle','adaptive-resolution-toggle','object-limit-toggle','object-limit','sound-toggle','sound-volume','fps-toggle','stats-toggle','crosshair-toggle','camera-sensitivity','fov-range','crouch-toggle'].forEach(id=>{const el=this.byId(id);['change','input'].forEach(type=>el.addEventListener(type,()=>this.updateSettingsFromForm()));});
     ['quick-quality','quick-shadows','quick-antialias','quick-adaptive-resolution','quick-sound','quick-volume','quick-limit-enabled','quick-object-limit','quick-fps','quick-stats','quick-fov','quick-crouch-toggle'].forEach(id=>{const el=this.byId(id);['change','input'].forEach(type=>el.addEventListener(type,()=>this.updateQuickSettings()));});
+    ['control-inventory-x','control-inventory-y','control-blueprint-x','control-blueprint-y','control-gravity-x','control-gravity-y'].forEach(id=>{const el=this.byId(id);['input','change'].forEach(type=>el?.addEventListener(type,()=>this.updateSettingsFromForm()));});
     this.byId('spawn-content').addEventListener('click',e=>this.handleSpawnClick(e));
     this.byId('spawn-content').addEventListener('change',e=>this.handleSpawnChange(e));
     this.byId('spawn-content').addEventListener('input',e=>this.handleWorldInput(e));
@@ -181,7 +291,7 @@ export class UIManager {
 
   isSpawnOpen(){return !this.byId('spawn-panel').classList.contains('hidden');}
   selectToolButton(id){this.byId('hands-btn')?.classList.toggle('selected',id==='hands-btn');this.byId('blueprint-btn')?.classList.toggle('selected',id==='blueprint-btn');this.byId('vintar-btn')?.classList.toggle('selected',id==='vintar-btn');this.byId('gravipistol-btn')?.classList.toggle('selected',id==='gravipistol-btn');this.setInventoryOpen(false);}
-  setInventoryOpen(open){const panel=this.byId('weapon-inventory-list'),toggle=this.byId('weapon-inventory-toggle'),wrap=this.byId('weapon-inventory');if(!panel||!toggle)return;panel.classList.toggle('hidden',!open);toggle.setAttribute('aria-expanded',String(!!open));toggle.classList.toggle('open',!!open);wrap?.classList.toggle('expanded',!!open);}
+  setInventoryOpen(open){const panel=this.byId('weapon-inventory-list'),toggle=this.byId('weapon-inventory-toggle'),wrap=this.byId('weapon-inventory');if(!panel||!toggle)return;if(open)this.setInventoryPanelOpen(false);panel.classList.toggle('hidden',!open);toggle.setAttribute('aria-expanded',String(!!open));toggle.classList.toggle('open',!!open);wrap?.classList.toggle('expanded',!!open);}
   formatBinding(code){const labels={Space:'Пробел',ShiftLeft:'Shift',ShiftRight:'Shift',ControlLeft:'Ctrl',ControlRight:'Ctrl',AltLeft:'Alt',AltRight:'Alt',Escape:'Esc',Enter:'Enter',Backspace:'Backspace',Mouse0:'ЛКМ',Mouse1:'СКМ',Mouse2:'ПКМ',ArrowUp:'↑',ArrowDown:'↓',ArrowLeft:'←',ArrowRight:'→'};return labels[code]||(/^Key[A-Z]$/.test(code)?code.slice(3):/^Digit[0-9]$/.test(code)?code.slice(5):/^Numpad/.test(code)?code.replace('Numpad','Num '):code||'—');}
   setKeyBindings(bindings={}){this.byId('keybindings-list')?.querySelectorAll('[data-binding]').forEach(b=>{const code=bindings[b.dataset.binding]||({moveForward:'KeyW',moveBackward:'KeyS',moveLeft:'KeyA',moveRight:'KeyD',jump:'Space',sprint:'ShiftLeft',crouch:'ControlLeft',interact:'KeyE',sit:'KeyF',spawn:'KeyI',pause:'Escape',blueprint:'Digit1',weapon:'Digit2',reload:'KeyR',hands:'Digit3',drop:'KeyQ'})[b.dataset.binding];b.textContent=this.formatBinding(code);});}
   syncFullscreenButton(){
@@ -276,7 +386,7 @@ export class UIManager {
     limitObjects:this.byId('object-limit-toggle').checked,objectLimit:Number(this.byId('object-limit').value),
     sound:this.byId('sound-toggle').checked,volume:Number(this.byId('sound-volume').value),
     showFPS:this.byId('fps-toggle').checked,showStats:this.byId('stats-toggle').checked,showCrosshair:this.byId('crosshair-toggle')?.checked??true,
-    cameraSensitivity:Number(this.byId('camera-sensitivity')?.value||1.15),fov:Number(this.byId('fov-range')?.value||78),crouchToggle:Boolean(this.byId('crouch-toggle')?.checked ?? false),physicsOnSpawn:this.settings.physicsOnSpawn??false
+    cameraSensitivity:Number(this.byId('camera-sensitivity')?.value||1.15),fov:Number(this.byId('fov-range')?.value||78),crouchToggle:Boolean(this.byId('crouch-toggle')?.checked ?? false),inventoryMode:this.inventoryMode||'with',physicsOnSpawn:this.settings.physicsOnSpawn??false,controlLayout:{inventory:{x:Number(this.byId('control-inventory-x')?.value??4),y:Number(this.byId('control-inventory-y')?.value??16)},blueprint:{x:Number(this.byId('control-blueprint-x')?.value??96),y:Number(this.byId('control-blueprint-y')?.value??38)},gravity:{x:Number(this.byId('control-gravity-x')?.value??96),y:Number(this.byId('control-gravity-y')?.value??72)}}
   };}
   syncSettings(){
     this.byId('graphics-quality').value=this.settings.quality;this.byId('shadows-toggle').checked=false;this.byId('shadows-toggle').disabled=true;this.byId('antialias-toggle').checked=this.settings.antialias;if(this.byId('adaptive-resolution-toggle'))this.byId('adaptive-resolution-toggle').checked=this.settings.adaptiveResolution!==false;
@@ -297,7 +407,7 @@ export class UIManager {
     this.byId('quick-object-limit-value').textContent=String(this.settings.objectLimit);
     this.byId('sound-volume-value').textContent=`${this.settings.volume}%`;
     if(this.byId('camera-sensitivity-value'))this.byId('camera-sensitivity-value').textContent=`${(this.settings.cameraSensitivity??1.15).toFixed(2)}×`;
-    this.byId('fps-readout').classList.toggle('hidden',!this.settings.showFPS);this.byId('stats-readout').classList.toggle('hidden',!this.settings.showStats);this.setCrosshairVisible(this.settings.showCrosshair??true);
+    this.byId('fps-readout').classList.toggle('hidden',!this.settings.showFPS);this.byId('stats-readout').classList.toggle('hidden',!this.settings.showStats);this.setCrosshairVisible(this.settings.showCrosshair??true);this.syncControlLayout();
   }
   updateSettingsFromForm(){this.settings={...this.settings,...this.readSettings()};this.saves.saveSettings(this.settings);this.syncSettings();this.callbacks.onSettingsChange?.(this.settings);}
   updateQuickSettings(){this.settings={...this.settings,quality:this.byId('quick-quality').value,shadows:false,antialias:this.byId('quick-antialias').checked,adaptiveResolution:this.byId('quick-adaptive-resolution')?.checked??true,sound:this.byId('quick-sound').checked,volume:Number(this.byId('quick-volume').value),limitObjects:this.byId('quick-limit-enabled').checked,objectLimit:Number(this.byId('quick-object-limit').value),showFPS:this.byId('quick-fps').checked,showStats:this.byId('quick-stats').checked,showCrosshair:this.settings.showCrosshair??true,crouchToggle:Boolean(this.byId('quick-crouch-toggle')?.checked ?? this.settings.crouchToggle ?? false),fov:Number(this.byId('quick-fov')?.value||78)};this.saves.saveSettings(this.settings);this.syncSettings();this.callbacks.onSettingsChange?.(this.settings);}
@@ -318,7 +428,7 @@ export class UIManager {
   renderSpawnTab(tab){
     const root=this.byId('spawn-content');root.innerHTML='';
     if(tab==='props'){
-      const propLibrary=PROP_LIBRARY.filter(p=>!p.logicDeviceType&&p.key!=='LogicSpawner');
+      const propLibrary=PROP_LIBRARY.filter(p=>!p.logicDeviceType&&p.key!=='LogicSpawner'&&!p.hiddenFromProps);
       const cats=['Все',...new Set(propLibrary.map(p=>p.category))];
       if(!cats.includes(this.spawnCategory))this.spawnCategory='Все';
       const layout=document.createElement('div');layout.className='prop-browser-layout';
@@ -328,16 +438,17 @@ export class UIManager {
       const grid=document.createElement('div');grid.className='prop-grid';
       const available=propLibrary.filter(p=>this.spawnCategory==='Все'||p.category===this.spawnCategory);
       available.forEach(p=>{
-        const b=document.createElement('button');b.type='button';b.className='prop-card';
-        if(p.special==='equipment')b.dataset.equipGravity='1';else b.dataset.spawnProp=p.key;
-        b.title=p.special==='equipment'?'Взять гравипушку в руки':`Создать: ${p.label}`;b.setAttribute('aria-label',p.special==='equipment'?'Взять гравипушку в руки':`Создать ${p.label}`);
+        const wrap=document.createElement('div');wrap.className='prop-card-wrap';
+        const b=document.createElement('button');b.type='button';b.className='prop-card';b.dataset.spawnProp=p.key;
+        b.title=`Создать: ${p.label}`;b.setAttribute('aria-label',`Создать ${p.label}`);
         const frame=document.createElement('span');frame.className='prop-thumb-frame';
         const img=document.createElement('img');img.className='prop-model-thumb';img.loading='lazy';img.alt='';img.dataset.modelPreview=p.key;
         img.setAttribute('role','img');img.setAttribute('aria-label',`3D-модель: ${p.label}`);
-        const cached=this.previewImageCache.get(`prop:${p.key}`);
-        if(cached)img.src=cached;
+        const cached=this.previewImageCache.get(`prop:${p.key}`);if(cached)img.src=cached;
         frame.append(img);b.append(frame);
-        const name=document.createElement('b');name.textContent=p.label;b.append(name);grid.append(b);
+        const name=document.createElement('b');name.textContent=p.label;b.append(name);wrap.append(b);
+        if(p.inventoryItemKey){const add=document.createElement('button');add.type='button';add.className='prop-add-inventory';add.dataset.addInventory=p.inventoryItemKey;add.textContent='В инвентарь';add.disabled=!this.inventoryEnabled;add.title=this.inventoryEnabled?'Добавить предмет в инвентарь':'Включи режим с инвентарём для подбора';wrap.append(add);}
+        grid.append(wrap);
       });
       layout.append(rail,grid);root.append(layout);
       this.observePropThumbnails(root);
@@ -345,7 +456,8 @@ export class UIManager {
       physics.querySelector('input').checked=!!this.settings.physicsOnSpawn;
       physics.querySelector('input').addEventListener('change',e=>{this.settings.physicsOnSpawn=e.target.checked;this.saves.saveSettings(this.settings);this.callbacks.onSettingsChange?.(this.settings);});root.append(physics);
     }else if(tab==='weapons'){
-      root.innerHTML=`<div class="weapon-select-grid"><div class="weapon-select-card"><canvas id="vintar-preview" width="520" height="250"></canvas><div class="weapon-select-meta"><div><b>Винтарь</b><small>Аркадное оружие · магазин 8</small></div><div class="weapon-actions"><button class="primary-btn" data-equip-weapon="1">Взять в руки</button></div></div></div><div class="weapon-select-card"><canvas id="gravipistol-preview" width="520" height="250"></canvas><div class="weapon-select-meta"><div><b>Гравипушка</b><small>Захват, перемещение и импульс предметов</small></div><div class="weapon-actions"><button class="primary-btn" data-equip-gravity="1">Взять в руки</button></div></div></div></div>`;
+      const action=(key,label)=>this.inventoryEnabled?`<button class="primary-btn" data-add-inventory="${key}">Добавить в инвентарь</button><button class="outline-btn" data-spawn-prop="${key==='vintar'?'VintarPickup':'gravipistol'}">Создать предмет</button>`:`<button class="primary-btn" data-equip-weapon="${key}">${label}</button><button class="outline-btn" data-spawn-prop="${key==='vintar'?'VintarPickup':'gravipistol'}">Создать предмет</button>`;
+      root.innerHTML=`<div class="weapon-select-grid"><div class="weapon-select-card"><canvas id="vintar-preview" width="520" height="250"></canvas><div class="weapon-select-meta"><div><b>Винтарь</b><small>Аркадное оружие · магазин 8</small></div><div class="weapon-actions">${action('vintar','Взять в руки')}</div></div></div><div class="weapon-select-card"><canvas id="gravipistol-preview" width="520" height="250"></canvas><div class="weapon-select-meta"><div><b>Гравипушка</b><small>Захват, перемещение и импульс предметов</small></div><div class="weapon-actions">${this.inventoryEnabled?`<button class="primary-btn" data-add-inventory="gravipistol">Добавить в инвентарь</button><button class="outline-btn" data-spawn-prop="gravipistol">Создать предмет</button>`:`<button class="primary-btn" data-equip-gravity="1">Взять в руки</button><button class="outline-btn" data-spawn-prop="gravipistol">Создать предмет</button>`}</div></div></div></div>`;
       this.renderWeaponPreview(this.byId('vintar-preview'));this.requestModelPreview('gravipistol',this.byId('gravipistol-preview'),{width:420,height:200,cacheKey:null});
     }else if(tab==='nexbots'){
       root.innerHTML=`<div class="spawn-form nexbot-form">
@@ -595,9 +707,10 @@ export class UIManager {
     const gravityMode=e.target.closest('[data-gravity-mode]');if(gravityMode){this.callbacks.onGravityMode?.(gravityMode.dataset.gravityMode);this.setGravityMode(gravityMode.dataset.gravityMode);return;}
     const toolPanel=e.target.closest('[data-tool-panel]');if(toolPanel){this.activeToolPanel=toolPanel.dataset.toolPanel;this.renderSpawnTab('tools');return;}
     const category=e.target.closest('[data-category]');if(category){this.spawnCategory=category.dataset.category;this.renderSpawnTab('props');return;}
+    const addInventory=e.target.closest('[data-add-inventory]');if(addInventory){this.callbacks.onInventoryAdd?.(addInventory.dataset.addInventory,1);return;}
     const prop=e.target.closest('[data-spawn-prop]');if(prop){const key=prop.dataset.spawnProp;if(key){this.callbacks.onSpawnProp?.(key);this.setSpawnOpen(false);}return;}
-    if(e.target.closest('[data-equip-weapon]')){this.callbacks.onEquipWeapon?.();this.selectToolButton('vintar-btn');return;}
-    if(e.target.closest('[data-equip-gravity]')){this.callbacks.onEquipGravityPistol?.();this.selectToolButton('gravipistol-btn');return;}
+    if(e.target.closest('[data-equip-weapon]')){this.markNoInventoryWeaponAvailable('vintar');this.callbacks.onEquipWeapon?.();this.selectToolButton('vintar-btn');this.setSpawnOpen(false);return;}
+    if(e.target.closest('[data-equip-gravity]')){this.markNoInventoryWeaponAvailable('gravipistol');this.callbacks.onEquipGravityPistol?.();this.selectToolButton('gravipistol-btn');this.setSpawnOpen(false);return;}
     if(e.target.closest('[data-equip-blueprint]')){this.callbacks.onToolMode?.('blueprint');this.selectToolButton('blueprint-btn');return;}
     const blueprint=e.target.closest('[data-blueprint-action]');if(blueprint){this.callbacks.onToolMode?.('blueprint');this.callbacks.onBlueprintAction?.(blueprint.dataset.blueprintAction);this.setToolName('Чертёж');return;}
     if(e.target.closest('[data-blueprint-commit=\"group\"]')){this.callbacks.onBlueprintCommit?.('group');return;}
